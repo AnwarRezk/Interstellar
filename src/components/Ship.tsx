@@ -2,15 +2,35 @@ import { forwardRef, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 
-export const Ship = forwardRef<THREE.Group>(function Ship(_, ref) {
+interface ShipProps {
+  speed?: number;
+  boost?: boolean;
+}
+
+export const Ship = forwardRef<THREE.Group, ShipProps>(function Ship({ speed = 0, boost = false }, ref) {
   const ring = useRef<THREE.Group>(null);
+  const engineFlames = useRef<THREE.Group>(null);
+  const speedRef = useRef(speed);
+  const boostRef = useRef(boost);
   const moduleAngles = useMemo(
     () => Array.from({ length: 12 }, (_, index) => (index / 12) * Math.PI * 2),
     []
   );
 
   useFrame((_, dt) => {
-    if (ring.current) ring.current.rotation.z += dt * 0.08;
+    speedRef.current = THREE.MathUtils.damp(speedRef.current, speed, 6, dt);
+    boostRef.current = boost;
+    const thrust = THREE.MathUtils.clamp(speedRef.current / 380, 0.18, 1.45);
+    if (ring.current) ring.current.rotation.z += dt * (0.08 + thrust * 0.34);
+    if (engineFlames.current) {
+      const flicker = 0.86 + Math.sin(performance.now() * 0.018) * 0.14;
+      engineFlames.current.scale.setScalar((boostRef.current ? 1.55 : 1) * thrust * flicker);
+      engineFlames.current.children.forEach((child) => {
+        if (child instanceof THREE.Mesh && child.material instanceof THREE.Material) {
+          child.material.opacity = THREE.MathUtils.clamp(0.3 + thrust * 0.38, 0.25, 0.86);
+        }
+      });
+    }
   });
 
   return (
@@ -65,13 +85,14 @@ export const Ship = forwardRef<THREE.Group>(function Ship(_, ref) {
         </mesh>
       </group>
 
-      <group position={[0, 0, 3.25]}>
+      <group ref={engineFlames} position={[0, 0, 3.25]}>
         {[[-0.42, 0], [0.42, 0], [0, 0.42], [0, -0.42]].map(([x, y]) => (
-          <mesh key={`${x}-${y}`} position={[x, y, 0]}>
+          <mesh key={`${x}-${y}`} position={[x, y, 0]} rotation={[Math.PI / 2, 0, 0]}>
             <cylinderGeometry args={[0.13, 0.22, 0.58, 16]} />
             <meshBasicMaterial color="#61ddff" transparent opacity={0.74} blending={THREE.AdditiveBlending} />
           </mesh>
         ))}
+        <pointLight color="#68e6ff" intensity={boost ? 55 : 28} distance={24} />
       </group>
     </group>
   );

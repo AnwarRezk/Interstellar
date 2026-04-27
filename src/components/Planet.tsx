@@ -700,16 +700,22 @@ function Wormhole({ position, radius, label }: VisualBodyProps) {
 function Gargantua({ position, radius, label }: VisualBodyProps) {
   const disk = useRef<THREE.Group>(null);
   const lens = useRef<THREE.Group>(null);
+  const halo = useRef<THREE.Group>(null);
   useFrame((_, dt) => {
     if (disk.current) disk.current.rotation.z += dt * 0.14;
     if (lens.current) lens.current.rotation.z -= dt * 0.045;
+    if (halo.current) halo.current.rotation.y += dt * 0.025;
   });
 
   return (
     <group position={position}>
-      <pointLight color="#ffcf7a" intensity={1180} distance={980} />
+      <pointLight color="#ffcf7a" intensity={1620} distance={1500} />
       <mesh>
         <sphereGeometry args={[radius, 96, 96]} />
+        <meshBasicMaterial color="#000000" />
+      </mesh>
+      <mesh>
+        <sphereGeometry args={[radius * 0.992, 96, 96]} />
         <meshBasicMaterial color="#000000" />
       </mesh>
       <mesh>
@@ -727,7 +733,7 @@ function Gargantua({ position, radius, label }: VisualBodyProps) {
         <meshBasicMaterial color="#fff7c9" transparent opacity={0.78} blending={THREE.AdditiveBlending} />
       </mesh>
       <group ref={disk} rotation={[Math.PI / 2.08, 0.18, 0.23]}>
-        {[1.22, 1.45, 1.72, 2.06, 2.52].map((scale, index) => (
+        {[1.18, 1.32, 1.48, 1.72, 2.06, 2.52, 3.08].map((scale, index) => (
           <mesh key={scale}>
             <torusGeometry args={[radius * scale, radius * (0.045 + index * 0.012), 24, 260]} />
             <meshBasicMaterial
@@ -738,25 +744,40 @@ function Gargantua({ position, radius, label }: VisualBodyProps) {
                     ? "#ffcf76"
                     : index === 2
                       ? "#ff8739"
-                      : index === 3
+                      : index === 3 || index === 4
                         ? "#b94323"
                         : "#67cfff"
               }
               transparent
-              opacity={index === 4 ? 0.2 : 0.58}
+              opacity={index >= 5 ? 0.16 : 0.58}
               blending={THREE.AdditiveBlending}
             />
           </mesh>
         ))}
+        <GargantuaAccretionParticles radius={radius} />
       </group>
       <group ref={lens}>
-        {[1.42, 1.9, 2.82].map((scale, index) => (
+        {[1.42, 1.9, 2.82, 4.1].map((scale, index) => (
           <mesh key={scale} rotation={[index * 0.42, Math.PI / 2 + index * 0.2, 0]}>
             <torusGeometry args={[radius * scale, radius * 0.008, 12, 220]} />
             <meshBasicMaterial
               color={index === 2 ? "#6ccfff" : "#ffe29a"}
               transparent
-              opacity={index === 0 ? 0.34 : 0.18}
+              opacity={index === 0 ? 0.34 : index === 3 ? 0.08 : 0.18}
+              blending={THREE.AdditiveBlending}
+              depthWrite={false}
+            />
+          </mesh>
+        ))}
+      </group>
+      <group ref={halo}>
+        {[2.2, 3.4, 5.2].map((scale, index) => (
+          <mesh key={scale} rotation={[Math.PI / 2 + index * 0.35, index * 0.6, 0]}>
+            <torusGeometry args={[radius * scale, radius * 0.004, 8, 240]} />
+            <meshBasicMaterial
+              color={index % 2 ? "#ffc46d" : "#82d8ff"}
+              transparent
+              opacity={index === 0 ? 0.2 : 0.08}
               blending={THREE.AdditiveBlending}
               depthWrite={false}
             />
@@ -766,6 +787,77 @@ function Gargantua({ position, radius, label }: VisualBodyProps) {
       {label ? <Label text={label} radius={radius} /> : null}
     </group>
   );
+}
+
+function GargantuaAccretionParticles({ radius }: { radius: number }) {
+  const hotMatter = useRef<THREE.InstancedMesh>(null);
+  const coolMatter = useRef<THREE.InstancedMesh>(null);
+  const matrix = useMemo(() => new THREE.Matrix4(), []);
+  const quaternion = useMemo(() => new THREE.Quaternion(), []);
+  const hot = useMemo(() => makeAccretionParticles(radius, 260, 1.18, 2.0, 1.6), [radius]);
+  const cool = useMemo(() => makeAccretionParticles(radius, 220, 1.9, 3.35, 0.85), [radius]);
+
+  useFrame((_, dt) => {
+    updateAccretionMesh(hotMatter.current, hot, matrix, quaternion, dt, radius);
+    updateAccretionMesh(coolMatter.current, cool, matrix, quaternion, dt, radius);
+  });
+
+  return (
+    <>
+      <instancedMesh ref={hotMatter} args={[undefined, undefined, hot.length]} frustumCulled={false}>
+        <sphereGeometry args={[1, 8, 8]} />
+        <meshBasicMaterial color="#fff0a8" transparent opacity={0.72} blending={THREE.AdditiveBlending} depthWrite={false} />
+      </instancedMesh>
+      <instancedMesh ref={coolMatter} args={[undefined, undefined, cool.length]} frustumCulled={false}>
+        <sphereGeometry args={[1, 8, 8]} />
+        <meshBasicMaterial color="#ff6f2c" transparent opacity={0.42} blending={THREE.AdditiveBlending} depthWrite={false} />
+      </instancedMesh>
+    </>
+  );
+}
+
+function makeAccretionParticles(
+  radius: number,
+  count: number,
+  innerBand: number,
+  outerBand: number,
+  speedMultiplier: number
+) {
+  const random = seededNoise(Math.round(radius * 17 + count * 31 + innerBand * 100));
+  return Array.from({ length: count }, () => {
+    const band = radius * (innerBand + random() * (outerBand - innerBand));
+    return {
+      angle: random() * Math.PI * 2,
+      band,
+      verticalOffset: (random() - 0.5) * radius * 0.05,
+      scale: radius * (0.006 + random() * 0.018),
+      speed: speedMultiplier * (0.18 + random() * 0.34) * (radius / band)
+    };
+  });
+}
+
+function updateAccretionMesh(
+  mesh: THREE.InstancedMesh | null,
+  particles: ReturnType<typeof makeAccretionParticles>,
+  matrix: THREE.Matrix4,
+  quaternion: THREE.Quaternion,
+  dt: number,
+  radius: number
+) {
+  if (!mesh) return;
+  particles.forEach((particle, index) => {
+    particle.angle += particle.speed * dt;
+    const pulse = 0.78 + Math.sin(performance.now() * 0.006 + index) * 0.22;
+    const position = new THREE.Vector3(
+      Math.cos(particle.angle) * particle.band,
+      Math.sin(particle.angle) * particle.band,
+      particle.verticalOffset + Math.sin(particle.angle * 3 + index) * radius * 0.01
+    );
+    const scale = new THREE.Vector3(particle.scale * 1.8, particle.scale * 0.42, particle.scale).multiplyScalar(pulse);
+    matrix.compose(position, quaternion, scale);
+    mesh.setMatrixAt(index, matrix);
+  });
+  mesh.instanceMatrix.needsUpdate = true;
 }
 
 function DockingWaypoint({ position, radius, label }: VisualBodyProps) {

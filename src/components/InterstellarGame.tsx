@@ -38,6 +38,12 @@ interface FlightState {
   pitch: number;
 }
 
+interface FlightSnapshot {
+  position: THREE.Vector3;
+  speed: number;
+  boost: boolean;
+}
+
 const up = new THREE.Vector3(0, 1, 0);
 const startPosition = new THREE.Vector3(0, 9, 34);
 const gargantuaPosition = new THREE.Vector3(1180, -112, -12450);
@@ -48,6 +54,7 @@ const solarExclusionDistance = 900;
 const wormholeExit = new THREE.Vector3(-150, 12, -10000);
 const landingRange = 220;
 const wormholeEntryRange = 380;
+const distantGlowMultiplier = 3.2;
 const landableKinds = new Set<PlanetVisualKind>([
   "earth",
   "moon",
@@ -59,6 +66,14 @@ const landableKinds = new Set<PlanetVisualKind>([
 
 function vectorFromTuple(tuple: [number, number, number]) {
   return new THREE.Vector3(tuple[0], tuple[1], tuple[2]);
+}
+
+function seededParticleNoise(seed: number) {
+  let value = seed % 2147483647;
+  return () => {
+    value = (value * 16807) % 2147483647;
+    return (value - 1) / 2147483646;
+  };
 }
 
 function scenicDescription(body: ScenicBody) {
@@ -134,6 +149,45 @@ function nearestLandable(position: THREE.Vector3, bodies: SpaceBody[]) {
     .sort((a, b) => a.distance - b.distance)[0];
 }
 
+function revealDistanceFor(body: SpaceBody) {
+  switch (body.visualKind) {
+    case "earth":
+      return 1500;
+    case "moon":
+      return 1200;
+    case "mars":
+      return 1500;
+    case "asteroidBelt":
+      return 1900;
+    case "jupiter":
+    case "saturn":
+      return 2200;
+    case "wormhole":
+      return 1500;
+    case "sun":
+      return Infinity;
+    case "gargantua":
+      return 4300;
+    case "docking":
+      return 1400;
+    case "millerWater":
+    case "mannIce":
+    case "edmundHabitable":
+      return 2100;
+    default:
+      return 1600;
+  }
+}
+
+function surfaceDistanceTo(body: SpaceBody, position: THREE.Vector3) {
+  return Math.max(0, vectorFromTuple(body.position).distanceTo(position) - body.radius);
+}
+
+function isRevealed(body: SpaceBody, position: THREE.Vector3) {
+  if (body.id === "earth" || body.visualKind === "sun") return true;
+  return surfaceDistanceTo(body, position) < revealDistanceFor(body);
+}
+
 function promptFor(body: SpaceBody, distance: number, phase: FlightState["phase"]) {
   if (phase === "destroyed") return "The ship was torn apart by Gargantua. Press R to restart near Earth.";
   if (phase === "landed") return "R to take off. Look around the surface vignette.";
@@ -187,9 +241,26 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
   const [landedBody, setLandedBody] = useState<SpaceBody | null>(null);
   const [destroyedAt, setDestroyedAt] = useState<THREE.Vector3 | null>(null);
   const [hasCrossedWormhole, setHasCrossedWormhole] = useState(false);
+  const [flightSnapshot, setFlightSnapshot] = useState<FlightSnapshot>({
+    position: startPosition.clone(),
+    speed: 58,
+    boost: false
+  });
   const visibleBodies = useMemo(
     () => bodies.filter((body) => (hasCrossedWormhole ? isGargantuaSystemBody(body) : isSolarSideBody(body))),
     [bodies, hasCrossedWormhole]
+  );
+  const revealedBodies = useMemo(
+    () => visibleBodies.filter((body) => isRevealed(body, flightSnapshot.position)),
+    [flightSnapshot.position, visibleBodies]
+  );
+  const hiddenBodies = useMemo(
+    () =>
+      visibleBodies.filter((body) => {
+        if (isRevealed(body, flightSnapshot.position)) return false;
+        return surfaceDistanceTo(body, flightSnapshot.position) < revealDistanceFor(body) * distantGlowMultiplier;
+      }),
+    [flightSnapshot.position, visibleBodies]
   );
   const { camera, scene } = useThree();
 
@@ -370,7 +441,19 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
         .addScaledVector(cameraDirection, -28)
         .addScaledVector(up, 10)
         .addScaledVector(cameraRight, 3);
-      camera.position.lerp(cameraTarget, 1 - Math.exp(-dt * 3.4));
+      const gargantuaProximity = hasCrossedWormhole
+        ? 1 - THREE.MathUtils.smoothstep(gargantuaPosition.distanceTo(shipGroup.position), 260, 1600)
+        : 0;
+      const launchTremor = shipGroup.position.z > -420 ? 1 - THREE.MathUtils.smoothstep(-shipGroup.position.z, 0, 420) : 0;
+      const speedTremor = THREE.MathUtils.clamp(flight.speed / 420, 0, 1);
+      const shakeStrength =
+        (keys.current.boost ? 0.7 : 0.16) * speedTremor + launchTremor * 0.22 + gargantuaProximity * 0.85;
+      const shake = new THREE.Vector3(
+        Math.sin(performance.now() * 0.018) * shakeStrength,
+        Math.cos(performance.now() * 0.015) * shakeStrength * 0.7,
+        Math.sin(performance.now() * 0.011) * shakeStrength
+      );
+      camera.position.lerp(cameraTarget.add(shake), 1 - Math.exp(-dt * 3.4));
       camera.lookAt(shipGroup.position.clone().addScaledVector(cameraDirection, 22));
     }
 
@@ -382,6 +465,11 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
     if (flight.hudClock > 0.1) {
       flight.hudClock = 0;
       const currentPosition = shipGroup.position;
+      setFlightSnapshot({
+        position: currentPosition.clone(),
+        speed: flight.speed,
+        boost: keys.current.boost
+      });
       const nearest = landedBody
         ? { body: landedBody, distance: 0 }
         : nearestBody(currentPosition, visibleBodies);
@@ -441,10 +529,17 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
       <directionalLight position={[-280, 80, -2700]} intensity={1.9} color="#f6d38b" />
       <Starfield />
       <WormholeTunnel active={state.current.phase === "transition"} />
+      <CinematicSpaceEffects
+        bodies={visibleBodies}
+        shipPosition={flightSnapshot.position}
+        speed={flightSnapshot.speed}
+        hasCrossedWormhole={hasCrossedWormhole}
+      />
 
       {!landedBody ? (
         <>
-          {visibleBodies.map((body) => (
+          <DistantBodyGlows bodies={hiddenBodies} shipPosition={flightSnapshot.position} />
+          {revealedBodies.map((body) => (
             <Planet
               key={body.id}
               kind={body.visualKind}
@@ -454,10 +549,10 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
             />
           ))}
 
-          <DestinationBeacons bodies={visibleBodies} />
+          <DestinationBeacons bodies={revealedBodies} />
         </>
       ) : null}
-      <Ship ref={ship} />
+      <Ship ref={ship} speed={flightSnapshot.speed} boost={flightSnapshot.boost} />
       {destroyedAt ? <DestroyedShipEffect position={destroyedAt} /> : null}
       <StartupPosition ship={ship} />
       {landedBody ? <LandingScenery body={landedBody} anchor={ship.current?.position ?? startPosition} /> : null}
@@ -497,6 +592,294 @@ function DestinationBeacons({ bodies }: { bodies: SpaceBody[] }) {
             />
           </mesh>
         ))}
+    </group>
+  );
+}
+
+function DistantBodyGlows({ bodies, shipPosition }: { bodies: SpaceBody[]; shipPosition: THREE.Vector3 }) {
+  return (
+    <group>
+      {bodies.map((body) => {
+        const distance = surfaceDistanceTo(body, shipPosition);
+        const revealDistance = revealDistanceFor(body);
+        const fade = 1 - THREE.MathUtils.smoothstep(distance, revealDistance, revealDistance * distantGlowMultiplier);
+        const color =
+          body.visualKind === "mars"
+            ? "#e07a42"
+            : body.visualKind === "jupiter" || body.visualKind === "saturn"
+              ? "#ffd79a"
+              : body.visualKind === "wormhole"
+                ? "#b58cff"
+                : body.visualKind === "gargantua"
+                  ? "#ffb35f"
+                  : body.visualKind === "mannIce"
+                    ? "#d9f0ff"
+                    : body.visualKind === "millerWater"
+                      ? "#7fe9ff"
+                      : "#dff7ff";
+
+        return (
+          <mesh key={`distant-${body.id}`} position={body.position}>
+            <sphereGeometry args={[Math.max(5, body.radius * 0.18), 24, 24]} />
+            <meshBasicMaterial
+              color={color}
+              transparent
+              opacity={THREE.MathUtils.clamp(fade * 0.5, 0, 0.5)}
+              blending={THREE.AdditiveBlending}
+              depthWrite={false}
+            />
+          </mesh>
+        );
+      })}
+    </group>
+  );
+}
+
+function CinematicSpaceEffects({
+  bodies,
+  shipPosition,
+  speed,
+  hasCrossedWormhole
+}: {
+  bodies: SpaceBody[];
+  shipPosition: THREE.Vector3;
+  speed: number;
+  hasCrossedWormhole: boolean;
+}) {
+  const bodyByKind = (kind: PlanetVisualKind) => bodies.find((body) => body.visualKind === kind);
+  const mars = bodyByKind("mars");
+  const asteroidBelt = bodyByKind("asteroidBelt");
+  const saturn = bodyByKind("saturn");
+  const wormhole = bodyByKind("wormhole");
+  const gargantua = bodyByKind("gargantua");
+  const earth = bodyByKind("earth");
+
+  return (
+    <group>
+      {earth ? <EarthLaunchAtmosphere body={earth} shipPosition={shipPosition} /> : null}
+      {mars ? (
+        <ProximityParticleField
+          body={mars}
+          shipPosition={shipPosition}
+          activeDistance={760}
+          count={90}
+          spread={[170, 86, 170]}
+          color="#d88352"
+          particleScale={2.2}
+          rotationSpeed={0.08}
+        />
+      ) : null}
+      {asteroidBelt ? <AsteroidNearMisses body={asteroidBelt} shipPosition={shipPosition} speed={speed} /> : null}
+      {saturn ? (
+        <ProximityParticleField
+          body={saturn}
+          shipPosition={shipPosition}
+          activeDistance={1150}
+          count={180}
+          spread={[520, 24, 520]}
+          color="#ffe0aa"
+          particleScale={1.2}
+          rotationSpeed={0.18}
+          flatten
+        />
+      ) : null}
+      {wormhole ? <WormholeApproachRipples body={wormhole} shipPosition={shipPosition} /> : null}
+      {hasCrossedWormhole && gargantua ? <GargantuaStressField body={gargantua} shipPosition={shipPosition} /> : null}
+    </group>
+  );
+}
+
+function EarthLaunchAtmosphere({ body, shipPosition }: { body: SpaceBody; shipPosition: THREE.Vector3 }) {
+  const group = useRef<THREE.Group>(null);
+  const distance = surfaceDistanceTo(body, shipPosition);
+  const strength = 1 - THREE.MathUtils.smoothstep(distance, 80, 700);
+
+  useFrame((_, dt) => {
+    if (!group.current) return;
+    group.current.rotation.z += dt * 0.025;
+    group.current.children.forEach((child) => {
+      if (child instanceof THREE.Mesh && child.material instanceof THREE.Material) {
+        child.material.opacity = strength * 0.045;
+      }
+    });
+  });
+
+  return (
+    <group ref={group} position={body.position} rotation={[Math.PI / 2.2, 0, -0.28]}>
+      {[1.35, 1.7, 2.18].map((scale) => (
+        <mesh key={scale}>
+          <torusGeometry args={[body.radius * scale, body.radius * 0.004, 8, 160]} />
+          <meshBasicMaterial
+            color="#9edfff"
+            transparent
+            opacity={0}
+            blending={THREE.AdditiveBlending}
+            depthWrite={false}
+          />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+function ProximityParticleField({
+  body,
+  shipPosition,
+  activeDistance,
+  count,
+  spread,
+  color,
+  particleScale,
+  rotationSpeed,
+  flatten = false
+}: {
+  body: SpaceBody;
+  shipPosition: THREE.Vector3;
+  activeDistance: number;
+  count: number;
+  spread: [number, number, number];
+  color: string;
+  particleScale: number;
+  rotationSpeed: number;
+  flatten?: boolean;
+}) {
+  const mesh = useRef<THREE.InstancedMesh>(null);
+  const matrix = useMemo(() => new THREE.Matrix4(), []);
+  const particles = useMemo(() => {
+    const random = seededParticleNoise(body.id.length * 2909 + count);
+    return Array.from({ length: count }, () => ({
+      position: new THREE.Vector3(
+        (random() - 0.5) * spread[0],
+        (random() - 0.5) * spread[1],
+        (random() - 0.5) * spread[2]
+      ),
+      rotation: new THREE.Euler(random() * Math.PI, random() * Math.PI, random() * Math.PI),
+      scale: particleScale * (0.45 + random() * 1.4)
+    }));
+  }, [body.id, count, particleScale, spread]);
+
+  const center = vectorFromTuple(body.position);
+  const distance = Math.max(0, center.distanceTo(shipPosition) - body.radius);
+  const strength = 1 - THREE.MathUtils.smoothstep(distance, activeDistance * 0.32, activeDistance);
+
+  useFrame((_, dt) => {
+    if (!mesh.current) return;
+    mesh.current.rotation.y += dt * rotationSpeed;
+    particles.forEach((particle, index) => {
+      particle.rotation.x += dt * 0.12;
+      particle.rotation.z += dt * 0.08;
+      const scale = new THREE.Vector3(particle.scale, flatten ? particle.scale * 0.18 : particle.scale, particle.scale);
+      matrix.compose(particle.position, new THREE.Quaternion().setFromEuler(particle.rotation), scale);
+      mesh.current!.setMatrixAt(index, matrix);
+    });
+    mesh.current.instanceMatrix.needsUpdate = true;
+    if (mesh.current.material instanceof THREE.Material) {
+      mesh.current.material.opacity = THREE.MathUtils.clamp(strength * 0.46, 0, 0.46);
+    }
+  });
+
+  return (
+    <group position={body.position}>
+      <instancedMesh ref={mesh} args={[undefined, undefined, particles.length]} frustumCulled={false}>
+        <dodecahedronGeometry args={[1, 0]} />
+        <meshBasicMaterial color={color} transparent opacity={0} blending={THREE.AdditiveBlending} depthWrite={false} />
+      </instancedMesh>
+    </group>
+  );
+}
+
+function AsteroidNearMisses({ body, shipPosition, speed }: { body: SpaceBody; shipPosition: THREE.Vector3; speed: number }) {
+  const group = useRef<THREE.Group>(null);
+  const distance = surfaceDistanceTo(body, shipPosition);
+  const strength = 1 - THREE.MathUtils.smoothstep(distance, 180, 980);
+  const rocks = useMemo(
+    () =>
+      Array.from({ length: 20 }, (_, index) => ({
+        position: new THREE.Vector3((index % 5) * 26 - 52, (Math.floor(index / 5) - 2) * 13, -75 - index * 21),
+        scale: 1.2 + (index % 4) * 0.7,
+        spin: 0.35 + index * 0.03
+      })),
+    []
+  );
+
+  useFrame((_, dt) => {
+    if (!group.current) return;
+    group.current.position.copy(shipPosition);
+    group.current.children.forEach((child, index) => {
+      child.position.z += dt * (speed * 0.72 + 40 + index * 3);
+      if (child.position.z > 52) child.position.z = -250 - index * 12;
+      child.rotation.x += dt * rocks[index].spin;
+      child.rotation.y -= dt * rocks[index].spin * 0.7;
+      if (child instanceof THREE.Mesh && child.material instanceof THREE.Material) {
+        child.material.opacity = THREE.MathUtils.clamp(strength * 0.78, 0, 0.78);
+      }
+    });
+  });
+
+  return (
+    <group ref={group}>
+      {rocks.map((rock, index) => (
+        <mesh key={index} position={rock.position} scale={rock.scale}>
+          <dodecahedronGeometry args={[1, 0]} />
+          <meshStandardMaterial color="#8a7863" roughness={0.94} transparent opacity={0} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+function WormholeApproachRipples({ body, shipPosition }: { body: SpaceBody; shipPosition: THREE.Vector3 }) {
+  const group = useRef<THREE.Group>(null);
+  const distance = surfaceDistanceTo(body, shipPosition);
+  const strength = 1 - THREE.MathUtils.smoothstep(distance, 90, 950);
+
+  useFrame((_, dt) => {
+    if (!group.current) return;
+    group.current.rotation.z += dt * (0.25 + strength * 0.8);
+    group.current.children.forEach((child, index) => {
+      child.scale.setScalar(1 + Math.sin(performance.now() * 0.002 + index) * 0.06 * strength);
+      if (child instanceof THREE.Mesh && child.material instanceof THREE.Material) {
+        child.material.opacity = strength * (0.12 + index * 0.035);
+      }
+    });
+  });
+
+  return (
+    <group ref={group} position={body.position}>
+      {[2.1, 3.4, 5.2].map((scale, index) => (
+        <mesh key={scale} rotation={[Math.PI / 2 + index * 0.4, index * 0.6, 0]}>
+          <torusGeometry args={[body.radius * scale, body.radius * 0.015, 12, 180]} />
+          <meshBasicMaterial color={index % 2 ? "#f4d7ff" : "#8bdcff"} transparent opacity={0} blending={THREE.AdditiveBlending} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+function GargantuaStressField({ body, shipPosition }: { body: SpaceBody; shipPosition: THREE.Vector3 }) {
+  const group = useRef<THREE.Group>(null);
+  const distance = surfaceDistanceTo(body, shipPosition);
+  const strength = 1 - THREE.MathUtils.smoothstep(distance, 200, 1600);
+
+  useFrame((_, dt) => {
+    if (!group.current) return;
+    group.current.rotation.y += dt * 0.05;
+    group.current.children.forEach((child, index) => {
+      child.rotation.z += dt * (0.05 + index * 0.025);
+      if (child instanceof THREE.Mesh && child.material instanceof THREE.Material) {
+        child.material.opacity = strength * (0.12 + index * 0.04);
+      }
+    });
+  });
+
+  return (
+    <group ref={group} position={body.position}>
+      {[3.1, 4.2, 5.4, 6.9].map((scale, index) => (
+        <mesh key={scale} rotation={[index * 0.45, Math.PI / 2 + index * 0.3, 0]}>
+          <torusGeometry args={[body.radius * scale, body.radius * 0.006, 8, 220]} />
+          <meshBasicMaterial color={index % 2 ? "#ffbd76" : "#86d9ff"} transparent opacity={0} blending={THREE.AdditiveBlending} depthWrite={false} />
+        </mesh>
+      ))}
     </group>
   );
 }
@@ -567,11 +950,7 @@ function LandingScenery({ body, anchor }: { body: SpaceBody; anchor: THREE.Vecto
 
   useFrame((_, dt) => {
     if (!group.current) return;
-    if (body.visualKind === "millerWater") {
-      group.current.children.forEach((child, index) => {
-        if (child.type === "Mesh") child.position.y = Math.sin(Date.now() * 0.001 + index) * 0.05;
-      });
-    }
+    group.current.rotation.y += dt * (body.visualKind === "mannIce" ? 0.002 : 0.0008);
   });
 
   const groundColor =
@@ -581,6 +960,8 @@ function LandingScenery({ body, anchor }: { body: SpaceBody; anchor: THREE.Vecto
         ? "#dbe4ea"
         : body.visualKind === "mars"
           ? "#a8552e"
+          : body.visualKind === "moon"
+            ? "#7e8383"
           : body.visualKind === "edmundHabitable"
             ? "#38583b"
             : "#245f8f";
@@ -589,13 +970,16 @@ function LandingScenery({ body, anchor }: { body: SpaceBody; anchor: THREE.Vecto
       ? "#e9f4ff"
       : body.visualKind === "millerWater"
         ? "#6fdfff"
-        : body.visualKind === "mars"
-          ? "#d68a57"
-          : "#bfe7ff";
+      : body.visualKind === "mars"
+        ? "#d68a57"
+        : body.visualKind === "moon"
+          ? "#111820"
+        : "#bfe7ff";
 
   return (
     <group ref={group} position={anchor}>
       <fog attach="fog" args={[fogColor, 18, 95]} />
+      <WorldBackdrops kind={body.visualKind} />
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.6, -12]} receiveShadow>
         <planeGeometry args={[180, 180, 80, 80]} />
         <meshStandardMaterial
@@ -612,6 +996,7 @@ function LandingScenery({ body, anchor }: { body: SpaceBody; anchor: THREE.Vecto
       {body.visualKind === "edmundHabitable" ? <EdmundSurface /> : null}
       {body.visualKind === "mars" ? <MarsSurface /> : null}
       {body.visualKind === "earth" ? <EarthSurface /> : null}
+      {body.visualKind === "moon" ? <MoonSurface /> : null}
 
       <mesh position={[0, 0.8, 6]} rotation={[0.2, 0, 0]}>
         <boxGeometry args={[3.4, 0.6, 5]} />
@@ -622,15 +1007,72 @@ function LandingScenery({ body, anchor }: { body: SpaceBody; anchor: THREE.Vecto
   );
 }
 
+function WorldBackdrops({ kind }: { kind: PlanetVisualKind }) {
+  const gargantuaVisible = kind === "millerWater";
+  const warmSun = kind === "edmundHabitable" || kind === "mars" || kind === "earth";
+
+  return (
+    <group>
+      {gargantuaVisible ? (
+        <group position={[36, 30, -72]}>
+          <mesh>
+            <sphereGeometry args={[12, 48, 48]} />
+            <meshBasicMaterial color="#000000" />
+          </mesh>
+          <mesh rotation={[Math.PI / 2.16, 0.4, 0.2]}>
+            <torusGeometry args={[19, 1.3, 18, 180]} />
+            <meshBasicMaterial color="#ffb366" transparent opacity={0.72} blending={THREE.AdditiveBlending} />
+          </mesh>
+          <pointLight color="#ffd38a" intensity={42} distance={90} />
+        </group>
+      ) : null}
+      {kind === "moon" ? (
+        <group position={[30, 22, -68]}>
+          <mesh>
+            <sphereGeometry args={[10, 48, 48]} />
+            <meshBasicMaterial color="#3fa2ff" transparent opacity={0.8} />
+          </mesh>
+          <mesh>
+            <sphereGeometry args={[10.45, 48, 48]} />
+            <meshBasicMaterial color="#90d8ff" transparent opacity={0.16} blending={THREE.AdditiveBlending} />
+          </mesh>
+        </group>
+      ) : null}
+      {warmSun ? (
+        <mesh position={[42, 28, -80]}>
+          <sphereGeometry args={[5.5, 36, 36]} />
+          <meshBasicMaterial color={kind === "mars" ? "#ffb46f" : "#ffe28c"} transparent opacity={0.86} blending={THREE.AdditiveBlending} />
+        </mesh>
+      ) : null}
+    </group>
+  );
+}
+
 function MillerSurface() {
+  const waves = useRef<THREE.Group>(null);
+  useFrame((_, dt) => {
+    if (!waves.current) return;
+    waves.current.children.forEach((child, index) => {
+      child.position.y = 1.2 + index * 0.35 + Math.sin(performance.now() * 0.0018 + index * 0.9) * 0.5;
+      child.position.z += dt * (1.8 + index * 0.45);
+      if (child.position.z > -18) child.position.z = -78 - index * 8;
+    });
+  });
+
   return (
     <>
-      {[-26, -12, 3, 18, 34].map((x, index) => (
-        <mesh key={x} position={[x, 1.2 + index * 0.35, -40 - index * 8]} rotation={[0, 0, 0]}>
-          <boxGeometry args={[8, 2 + index, 0.55]} />
-          <meshBasicMaterial color="#bff7ff" transparent opacity={0.26} blending={THREE.AdditiveBlending} />
-        </mesh>
-      ))}
+      <group ref={waves}>
+        {[-30, -15, 0, 18, 36, 52].map((x, index) => (
+          <mesh key={x} position={[x, 1.2 + index * 0.35, -44 - index * 8]} rotation={[0.05, 0, 0]}>
+            <boxGeometry args={[10 + index * 2.6, 2.2 + index * 1.2, 0.7]} />
+            <meshBasicMaterial color="#d7fdff" transparent opacity={0.22 + index * 0.035} blending={THREE.AdditiveBlending} />
+          </mesh>
+        ))}
+      </group>
+      <mesh position={[0, 0.16, -22]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[170, 170, 48, 48]} />
+        <meshStandardMaterial color="#0b6d9a" roughness={0.04} metalness={0.08} transparent opacity={0.55} />
+      </mesh>
       <mesh position={[0, 0.03, -28]} rotation={[-Math.PI / 2, 0, 0]}>
         <ringGeometry args={[12, 52, 140]} />
         <meshBasicMaterial color="#d8ffff" transparent opacity={0.18} blending={THREE.AdditiveBlending} />
@@ -640,8 +1082,27 @@ function MillerSurface() {
 }
 
 function MannSurface() {
+  const snow = useRef<THREE.Group>(null);
+  useFrame((_, dt) => {
+    if (!snow.current) return;
+    snow.current.children.forEach((child, index) => {
+      child.position.x += dt * (1.5 + (index % 4));
+      child.position.z += dt * (2 + (index % 5));
+      if (child.position.x > 50) child.position.x = -50;
+      if (child.position.z > 4) child.position.z = -80;
+    });
+  });
+
   return (
     <>
+      <group ref={snow}>
+        {Array.from({ length: 48 }, (_, index) => (
+          <mesh key={`snow-${index}`} position={[(index % 12) * 8 - 48, 3 + (index % 6), -12 - Math.floor(index / 12) * 18]}>
+            <sphereGeometry args={[0.18 + (index % 3) * 0.08, 8, 8]} />
+            <meshBasicMaterial color="#ffffff" transparent opacity={0.48} />
+          </mesh>
+        ))}
+      </group>
       {Array.from({ length: 18 }, (_, index) => (
         <mesh key={index} position={[(index % 6) * 12 - 34, 1.4, -18 - Math.floor(index / 6) * 18]} rotation={[0.3, index, -0.4]}>
           <coneGeometry args={[2.4 + (index % 3), 6 + (index % 5), 5]} />
@@ -655,6 +1116,10 @@ function MannSurface() {
 function EdmundSurface() {
   return (
     <>
+      <mesh position={[0, 0.02, -36]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[10, 58, 120]} />
+        <meshBasicMaterial color="#fff0a8" transparent opacity={0.12} blending={THREE.AdditiveBlending} />
+      </mesh>
       {Array.from({ length: 22 }, (_, index) => (
         <mesh key={index} position={[(index % 7) * 10 - 34, 0.4, -16 - Math.floor(index / 7) * 15]} rotation={[0, index * 0.7, 0]}>
           <dodecahedronGeometry args={[1.6 + (index % 4) * 0.6, 0]} />
@@ -674,10 +1139,33 @@ function EdmundSurface() {
 function MarsSurface() {
   return (
     <>
+      <mesh position={[0, 1.6, -54]} rotation={[0.12, 0, 0]}>
+        <boxGeometry args={[96, 2.8, 0.6]} />
+        <meshBasicMaterial color="#f0a56d" transparent opacity={0.2} blending={THREE.AdditiveBlending} />
+      </mesh>
       {Array.from({ length: 28 }, (_, index) => (
         <mesh key={index} position={[(index % 8) * 10 - 38, 0.4, -13 - Math.floor(index / 8) * 14]} rotation={[index, index * 0.4, 0]}>
           <dodecahedronGeometry args={[1.2 + (index % 3) * 0.8, 0]} />
           <meshStandardMaterial color={index % 2 ? "#75341f" : "#c26b3d"} roughness={0.96} />
+        </mesh>
+      ))}
+    </>
+  );
+}
+
+function MoonSurface() {
+  return (
+    <>
+      {Array.from({ length: 26 }, (_, index) => (
+        <mesh key={index} position={[(index % 8) * 10 - 38, 0.08, -12 - Math.floor(index / 8) * 15]} rotation={[-Math.PI / 2, 0, index * 0.7]}>
+          <ringGeometry args={[1.4 + (index % 4) * 0.6, 2.2 + (index % 4) * 0.85, 28]} />
+          <meshStandardMaterial color={index % 2 ? "#5d6262" : "#aeb0ac"} roughness={0.98} />
+        </mesh>
+      ))}
+      {Array.from({ length: 16 }, (_, index) => (
+        <mesh key={`rock-${index}`} position={[(index % 6) * 12 - 34, 0.5, -18 - Math.floor(index / 6) * 16]}>
+          <dodecahedronGeometry args={[0.8 + (index % 4) * 0.35, 0]} />
+          <meshStandardMaterial color="#8d908d" roughness={0.95} />
         </mesh>
       ))}
     </>
