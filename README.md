@@ -6,6 +6,8 @@ A browser-native 3D space exploration prototype inspired by the emotional journe
 
 After watching, or really rewatching, *Interstellar*, I wanted to capture the feeling of that journey in a playable form. The goal was not to recreate the movie exactly, but to translate its sense of distance, isolation, wonder, danger, and discovery into a small 3D browser game.
 
+![Interstellar inspiration](docs/screenshots/interstellar.jpg)
+
 This project also became an experiment in AI-assisted game creation. I wanted to test how far GPT-5.5 could help take an idea from inspiration to an animated 3D prototype: planning the flow, shaping the journey, creating procedural planets, tuning the spaceship feel, and building cinematic moments directly in code.
 
 Another early inspiration was Facebook Research's [AI4AnimationPy](https://github.com/facebookresearch/ai4animationpy). That repository explores animation-oriented ideas, and it sparked the broader question behind this prototype: how can AI tools help create interactive animated experiences faster, while still keeping the human creative direction at the center?
@@ -85,4 +87,3 @@ npm run lint
 This is an original local prototype with procedural visuals. It is inspired by cinematic space-travel concepts rather than an exact recreation of film assets.
 
 The project is meant to be both a game and a development journal: a way to remember the feeling of *Interstellar*, while also exploring what modern AI-assisted coding can do for 3D interactive storytelling.
-
