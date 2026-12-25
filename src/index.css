@@ -70,6 +70,11 @@ canvas {
   background: linear-gradient(90deg, rgba(7, 10, 12, 0.94), rgba(7, 10, 12, 0.72) 45%, rgba(7, 10, 12, 0.25));
 }
 
+/* Wide lists need the dark side to reach further, or their values get lost against a bright wall. */
+.pause:has(.compact) {
+  background: linear-gradient(90deg, rgba(7, 10, 12, 0.94), rgba(7, 10, 12, 0.86) 62%, rgba(7, 10, 12, 0.45));
+}
+
 .menu {
   position: relative;
   width: min(430px, 100%);
