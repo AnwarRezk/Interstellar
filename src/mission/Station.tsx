@@ -1,5 +1,5 @@
 import { useFrame } from "@react-three/fiber";
-import { useMemo, useRef } from "react";
+import { memo, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { hall, hallFloor, platformTop, solids, spots, type Box } from "./level";
 import { doorOpen, type MissionState } from "./mission";
@@ -120,7 +120,7 @@ const lamps: { position: [number, number, number]; always: boolean; reach: numbe
   { position: [-1, 16.4, 1.7], always: false, reach: 14 }
 ];
 
-export function Station({ state }: { state: React.RefObject<MissionState> }) {
+export const Station = memo(function Station({ state }: { state: React.RefObject<MissionState> }) {
   const door = useRef<THREE.Group>(null);
   const middle = useRef<THREE.Group>(null);
   const water = useRef<THREE.Mesh>(null);
@@ -253,4 +253,4 @@ export function Station({ state }: { state: React.RefObject<MissionState> }) {
       </mesh>
     </group>
   );
-}
+});

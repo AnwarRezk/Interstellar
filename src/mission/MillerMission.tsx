@@ -1,5 +1,5 @@
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { StormAudio } from "../audio/StormAudio";
 import { Ship } from "../components/Ship";
@@ -89,6 +89,7 @@ export function MillerMission({ input, audio, start, useMarker, onView, onCheckp
   const marker = useRef<THREE.Sprite>(null);
   const beaconGlow = useRef<THREE.Sprite>(null);
   const gargantua = useRef<THREE.Group>(null);
+  const [engines, setEngines] = useState({ speed: 0, boost: false });
   const viewClock = useRef(0);
   const eyeHeight = useRef(0);
   const jolt = useRef(0);
@@ -261,6 +262,9 @@ export function MillerMission({ input, audio, start, useMarker, onView, onCheckp
     if (viewClock.current > 0.08 || now.phase !== phaseBefore) {
       viewClock.current = 0;
       onView(describe(now, hint.current, turningPoint.current));
+      const speed = flying ? Math.round(now.ship.speed / 4) * 4 : 0;
+      const boost = flying && controls.boost;
+      setEngines((old) => (old.speed === speed && old.boost === boost ? old : { speed, boost }));
     }
   });
 
@@ -271,7 +275,7 @@ export function MillerMission({ input, audio, start, useMarker, onView, onCheckp
       <directionalLight position={[-60, 90, 30]} intensity={0.7} color="#bcd0dc" />
       <Weather frame={weather} />
       <Station state={state} />
-      <Ship ref={ship} speed={0} boost={false} />
+      <Ship ref={ship} speed={engines.speed} boost={engines.boost} />
 
       <group ref={gargantua}>
         {[
