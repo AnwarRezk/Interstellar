@@ -99,13 +99,18 @@ export const Ship = forwardRef<THREE.Group, ShipProps>(function Ship({ speed = 0
     smoothSpeed.current = THREE.MathUtils.damp(smoothSpeed.current, speed, 6, dt);
     const thrust = THREE.MathUtils.clamp(smoothSpeed.current / 380, 0.18, 1.2);
     const flicker = 0.92 + Math.sin(performance.now() * 0.018) * 0.08;
-    const power = thrust * flicker * (boost ? 1.4 : 1);
+    // Engines idle in flight but shut down completely when the ship is parked.
+    const running = THREE.MathUtils.smoothstep(smoothSpeed.current, 0.05, 8);
+    const power = running * thrust * flicker * (boost ? 1.4 : 1);
 
     if (engineLight.current) engineLight.current.intensity = 60 * power;
     if (!model) return;
     if (model.dish) model.dish.rotation.y += dt * 0.25;
-    if (model.glow) model.glow.emissiveIntensity = 2 + power * 7;
-    model.flames.forEach((flame) => flame.scale.set(1, 1, 0.35 + power * 1.3));
+    if (model.glow) model.glow.emissiveIntensity = running * 2 + power * 7;
+    model.flames.forEach((flame) => {
+      flame.visible = running > 0;
+      flame.scale.set(1, 1, running * 0.35 + power * 1.3);
+    });
   });
 
   return (
