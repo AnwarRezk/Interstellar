@@ -88,6 +88,10 @@ Every key can be changed in Settings. A gamepad works too.
 | `R` | Take off or restart | |
 | `Esc` or `P` | Pause | Pause |
 
+## Guidance
+
+Nothing stays on the screen while you play. Pell, the Godwit's flight system, and Okafor, who runs the mail route, guide you by talking. A control appears only at the moment it is needed, and goes away for good once you have used it. The lines and lessons are in `src/guide/` and `src/mission/script.ts`.
+
 ## Relay Four
 
 The first campaign mission, in plain shapes for now: land on a failing relay station on Miller's planet, get it running, and leave before it sinks. The rules in `src/mission/` run without any graphics, so `npm test` plays the whole mission from start to finish.

@@ -1,5 +1,5 @@
 import { useFrame, useThree } from "@react-three/fiber";
-import { Dispatch, SetStateAction, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import {
   journeyNodes,
@@ -8,18 +8,25 @@ import {
   type PlanetVisualKind,
   type ScenicBody
 } from "../data/journey";
-import type { Action } from "../input/bindings";
+import { idleInput, type InputFrame } from "../input/frame";
 import type { InputManager } from "../input/InputManager";
 import { makeSteering, steer } from "../flight/steering";
 import { clampVectorLength, damp } from "../game/math";
-import type { HudState } from "./HUD";
+import type { Line } from "../guide/cast";
+import type { Hint } from "../guide/Coach";
+import { JourneyGuide } from "../guide/journeyGuide";
 import { Planet } from "./Planet";
 import { Ship } from "./Ship";
 import { Starfield, WormholeTunnel } from "./SpaceEnvironment";
 
+export interface JourneyView {
+  line: Line | null;
+  hint: Hint | null;
+}
+
 interface InterstellarGameProps {
   input: InputManager;
-  onHudUpdate: Dispatch<SetStateAction<HudState>>;
+  onView: (view: JourneyView) => void;
 }
 
 interface SpaceBody {
@@ -29,7 +36,6 @@ interface SpaceBody {
   position: [number, number, number];
   radius: number;
   landable: boolean;
-  description: string;
 }
 
 interface FlightState {
@@ -79,27 +85,6 @@ function seededParticleNoise(seed: number) {
   };
 }
 
-function scenicDescription(body: ScenicBody) {
-  switch (body.visualKind) {
-    case "mars":
-      return "Mars: dusty red terrain, thin atmosphere, polar ice haze.";
-    case "moon":
-      return "Moon: small grey companion world, cratered and airless near Earth.";
-    case "sun":
-      return "Sun: distant solar anchor, bright and unreachable from this flight corridor.";
-    case "jupiter":
-      return "Jupiter: immense banded gas giant with a red storm system.";
-    case "saturn":
-      return "Saturn: ring plane ahead, pale gold atmosphere, dense icy ring field.";
-    case "asteroidBelt":
-      return "Asteroid belt: tumbling rock fragments across the transfer route.";
-    case "gargantua":
-      return "Gargantua: event horizon, photon ring, and violent accretion disk.";
-    default:
-      return body.label;
-  }
-}
-
 function allBodies() {
   const nodeBodies: SpaceBody[] = journeyNodes.map((node) => ({
     id: node.id,
@@ -107,8 +92,7 @@ function allBodies() {
     visualKind: node.visualKind,
     position: node.position,
     radius: node.radius,
-    landable: landableKinds.has(node.visualKind),
-    description: node.scanText
+    landable: landableKinds.has(node.visualKind)
   }));
 
   const scenicBodies: SpaceBody[] = [];
@@ -120,8 +104,7 @@ function allBodies() {
         visualKind: body.visualKind,
         position: body.positionOffset,
         radius: body.radius,
-        landable: landableKinds.has(body.visualKind),
-        description: scenicDescription(body)
+        landable: landableKinds.has(body.visualKind)
       });
     });
   });
@@ -191,16 +174,6 @@ function isRevealed(body: SpaceBody, position: THREE.Vector3) {
   return surfaceDistanceTo(body, position) < revealDistanceFor(body);
 }
 
-function promptFor(body: SpaceBody, distance: number, phase: FlightState["phase"], keyLabel: (action: Action) => string) {
-  if (phase === "destroyed") return `The ship was torn apart by Gargantua. Press ${keyLabel("takeoff")} to restart near Earth.`;
-  if (phase === "landed") return `${keyLabel("takeoff")} to take off.`;
-  if (phase === "transition") return "Wormhole transit. Hold steady.";
-  if (body.visualKind === "wormhole" && distance < wormholeEntryRange) return `Press ${keyLabel("jump")} to cross the wormhole.`;
-  if (body.landable && distance < landingRange) return `Press ${keyLabel("interact")} to land on ${body.label}.`;
-  if (body.visualKind === "sun") return "The Sun is a distant visual landmark, not a reachable target.";
-  return "Free flight: steer anywhere, and land where you like.";
-}
-
 function isSolarSideBody(body: SpaceBody) {
   return (
     body.id === "earth" ||
@@ -224,7 +197,7 @@ function isGargantuaSystemBody(body: SpaceBody) {
   );
 }
 
-export function InterstellarGame({ input, onHudUpdate }: InterstellarGameProps) {
+export function InterstellarGame({ input, onView }: InterstellarGameProps) {
   const ship = useRef<THREE.Group>(null);
   const velocity = useRef(new THREE.Vector3(0, 0, -46));
   const heading = useRef(launchHeading.clone());
@@ -261,7 +234,10 @@ export function InterstellarGame({ input, onHudUpdate }: InterstellarGameProps) 
     [flightSnapshot.position, visibleBodies]
   );
   const { camera, scene } = useThree();
-  const keyLabel = (action: Action) => input.label(action);
+  const heard = useRef<InputFrame>({ ...idleInput });
+  const heardFor = useRef(0);
+  const guide = useRef<JourneyGuide>(null!);
+  if (!guide.current) guide.current = new JourneyGuide();
 
   useEffect(() => {
     scene.fog = new THREE.FogExp2("#02040b", 0.00014);
@@ -460,6 +436,13 @@ export function InterstellarGame({ input, onHudUpdate }: InterstellarGameProps) 
     }
 
     flight.hudClock += dt;
+    // The guide listens ten times a second, so keep the strongest of everything pressed in between.
+    heardFor.current += dt;
+    (Object.keys(idleInput) as (keyof InputFrame)[]).forEach((name) => {
+      const now = controls[name];
+      if (typeof now === "boolean") heard.current = { ...heard.current, [name]: now || heard.current[name] };
+      else if (Math.abs(now) > Math.abs(heard.current[name] as number)) heard.current = { ...heard.current, [name]: now };
+    });
     if (flight.hudClock > 0.1) {
       flight.hudClock = 0;
       const currentPosition = shipGroup.position;
@@ -468,54 +451,31 @@ export function InterstellarGame({ input, onHudUpdate }: InterstellarGameProps) 
         speed: flight.speed,
         boost: controls.boost
       });
-      const nearest = landedBody
-        ? { body: landedBody, distance: 0 }
-        : nearestBody(currentPosition, visibleBodies);
-      const gargantuaDistance = hasCrossedWormhole
-        ? Math.max(0, gargantuaPosition.distanceTo(currentPosition) - 185)
-        : Infinity;
-      const sun = !hasCrossedWormhole ? visibleBodies.find((body) => body.visualKind === "sun") : undefined;
-      const sunDistance = sun
-        ? Math.max(0, vectorFromTuple(sun.position).distanceTo(currentPosition) - sun.radius)
-        : Infinity;
-      const warning =
-        flight.phase === "destroyed"
-          ? "Destroyed"
-          : flight.phase === "transition"
-          ? "Wormhole"
-          : sunDistance < solarExclusionDistance + 80
-            ? "Solar exclusion"
-          : gargantuaDistance < 340
-            ? "Gravity shear"
-            : landedBody
-              ? "Surface"
-              : "";
-
-      onHudUpdate({
-        title:
-          flight.phase === "destroyed"
-            ? "Ship Destroyed"
-            : landedBody
-              ? `${landedBody.label} Surface`
-              : nearest.body.label,
-        body:
-          flight.phase === "destroyed"
-            ? "Gargantua's event horizon swallowed the Endurance. The ship broke apart before any escape burn could matter."
-            : landedBody
-              ? landingDescription(landedBody.visualKind)
-              : nearest.body.description,
-        phase: flight.phase === "landed" || flight.phase === "destroyed" ? "arrival" : flight.phase,
-        speed: flight.speed,
-        distance: nearest.distance,
-        scanProgress: 0,
-        prompt:
-          flight.phase === "destroyed"
-            ? promptFor(nearest.body, nearest.distance, "destroyed", keyLabel)
-            : landedBody
-              ? promptFor(landedBody, 0, "landed", keyLabel)
-              : promptFor(nearest.body, nearest.distance, flight.phase, keyLabel),
-        warning
-      });
+      const nearest = landedBody ? { body: landedBody, distance: 0 } : nearestBody(currentPosition, visibleBodies);
+      const landing = nearestLandable(currentPosition, visibleBodies);
+      const surface = (kind: PlanetVisualKind) => {
+        const body = visibleBodies.find((candidate) => candidate.visualKind === kind);
+        return body ? surfaceDistanceTo(body, currentPosition) : Infinity;
+      };
+      const talkable = nearest.body.visualKind !== "sun" && nearest.body.id !== "earth" && isRevealed(nearest.body, currentPosition);
+      onView(
+        guide.current.step(
+          {
+            phase: flight.phase,
+            near: talkable ? nearest.body.id : null,
+            landed: landedBody !== null,
+            canLand: !landedBody && landing !== undefined && landing.distance < landingRange,
+            canCross: surface("wormhole") < wormholeEntryRange,
+            crossed: hasCrossedWormhole,
+            tooHot: surface("sun") < solarExclusionDistance + 80,
+            tooHeavy: hasCrossedWormhole && gargantuaPosition.distanceTo(currentPosition) < 525
+          },
+          heard.current,
+          heardFor.current
+        )
+      );
+      heard.current = { ...idleInput };
+      heardFor.current = 0;
     }
   });
 
@@ -922,25 +882,6 @@ function DestroyedShipEffect({ position }: { position: THREE.Vector3 }) {
       ))}
     </group>
   );
-}
-
-function landingDescription(kind: PlanetVisualKind) {
-  switch (kind) {
-    case "earth":
-      return "Low orbit return view: blue atmosphere, cloud light, and the ocean curvature below.";
-    case "mars":
-      return "Dust-red ground, thin amber sky, scattered basalt rocks, and a distant cold horizon.";
-    case "moon":
-      return "Airless grey regolith, sharp craters, and Earth hanging huge over the horizon.";
-    case "millerWater":
-      return "A shallow reflective ocean stretches to the horizon. Slow tidal walls move under Gargantua's light.";
-    case "mannIce":
-      return "White-grey ice flats, jagged frozen ridges, and drifting snow haze across a hostile world.";
-    case "edmundHabitable":
-      return "Rock, moss-green vegetation, thin clouds, and warm light: a world that might hold a future.";
-    default:
-      return "Surface contact established.";
-  }
 }
 
 function LandingScenery({ body, anchor }: { body: SpaceBody; anchor: THREE.Vector3 }) {

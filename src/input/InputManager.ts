@@ -160,6 +160,7 @@ export class InputManager {
 
   /** Reads and clears everything that happened since the last call. */
   poll(mode: "flight" | "foot"): InputFrame {
+    this.mode = mode;
     const device = this.readPad();
     if (this.pressed.delete("pause")) this.onTogglePause?.();
     const invert = this.settings.invertY ? -1 : 1;
@@ -190,10 +191,28 @@ export class InputManager {
     return frame;
   }
 
-  /** What to print on screen for an action, for the device in use. */
-  label(action: Action) {
-    const padNames: Partial<Record<Action, string>> = { interact: "X", jump: "A", takeoff: "Y", boost: "B" };
-    return (this.usingPad && padNames[action]) || keyName(this.settings.bindings[action][0]);
+  private mode: "flight" | "foot" = "flight";
+
+  /** The keys, buttons or mouse to draw for a control, for the device in use. */
+  caps(control: Action | "look" | "move"): string[] {
+    const flying = this.mode === "flight";
+    if (this.usingPad) {
+      const padNames: Partial<Record<Action | "look" | "move", string>> = {
+        interact: "X",
+        jump: "A",
+        takeoff: "Y",
+        boost: "B",
+        look: flying ? "Left stick" : "Right stick",
+        move: "Left stick",
+        forward: flying ? "RT" : "Left stick",
+        back: flying ? "LT" : "Left stick"
+      };
+      const name = padNames[control];
+      if (name) return [name];
+    }
+    if (control === "look") return ["Mouse"];
+    const keys: Action[] = control === "move" ? ["forward", "left", "back", "right"] : [control];
+    return keys.map((action) => keyName(this.settings.bindings[action][0]));
   }
 
   rumble(strength: number, milliseconds: number) {

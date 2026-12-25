@@ -10,7 +10,6 @@ export interface Settings {
   flightAssist: boolean;
   cameraMotion: number;
   vibration: boolean;
-  subtitles: boolean;
   volume: number;
   quality: Quality;
   guide: GuideMode;
@@ -23,7 +22,6 @@ export const defaultSettings: Settings = {
   flightAssist: true,
   cameraMotion: 1,
   vibration: true,
-  subtitles: true,
   volume: 0.7,
   quality: "medium",
   guide: "guided",
@@ -57,7 +55,6 @@ export function parseSettings(stored: unknown): Settings {
     flightAssist: flag(raw.flightAssist, base.flightAssist),
     cameraMotion: inRange(raw.cameraMotion, 0, 1, base.cameraMotion),
     vibration: flag(raw.vibration, base.vibration),
-    subtitles: flag(raw.subtitles, base.subtitles),
     volume: inRange(raw.volume, 0, 1, base.volume),
     quality: oneOf(raw.quality, ["low", "medium", "high"], base.quality),
     guide: oneOf(raw.guide, ["guided", "explorer"], base.guide),

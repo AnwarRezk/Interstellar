@@ -1,3 +1,5 @@
+import type { Line } from "../guide/cast";
+
 export type LineId =
   | "arrive"
   | "landed"
@@ -14,21 +16,14 @@ export type LineId =
   | "replyWithLetters"
   | "replyWithout";
 
-export interface Line {
-  speaker: "Okafor" | "You" | "Station";
-  text: string;
-  seconds: number;
-}
-
 /**
  * One minute on Miller's planet is about two months on Earth, so everyone else's time runs away from you.
  * The lines have to agree with that: 26 minutes here is a little over four years there.
- * Ines Okafor is the dispatcher at the far end of the mail route.
  */
 export const lines: Record<LineId, Line> = {
   arrive: { speaker: "Okafor", text: "Relay Four stopped answering. Look for one orange light, and put down beside it.", seconds: 7 },
   landed: { speaker: "You", text: "I'm down. The whole pad is moving. Tying her on before I go anywhere.", seconds: 5 },
-  secured: { speaker: "Okafor", text: "Your landing report took a week to reach me. Power first: the breaker is in the pump hall, down the stairs.", seconds: 8 },
+  secured: { speaker: "Okafor", text: "Your landing report took a week to reach me. Power first: the breaker is in the pump hall, under the deck.", seconds: 8 },
   breaker: { speaker: "Station", text: "Main bus live. Pumps on standby. Follow the start order on the wall.", seconds: 6 },
   wrongPump: { speaker: "Station", text: "Start order fault. Breaker open.", seconds: 4 },
   pumpsDone: { speaker: "You", text: "She's draining. Control room door just opened. Heading up.", seconds: 5 },

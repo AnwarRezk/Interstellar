@@ -1,8 +1,8 @@
 import { Canvas } from "@react-three/fiber";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StormAudio } from "./audio/StormAudio";
-import { HUD, type HudState } from "./components/HUD";
-import { InterstellarGame } from "./components/InterstellarGame";
+import { InterstellarGame, type JourneyView } from "./components/InterstellarGame";
+import { Dialogue, HintView } from "./guide/Dialogue";
 import { InputManager } from "./input/InputManager";
 import { MillerMission, type MissionView } from "./mission/MillerMission";
 import type { MissionSnapshot } from "./mission/mission";
@@ -16,17 +16,6 @@ import titleArt from "./ui/title.jpg";
 type Screen = "title" | "journey" | "mission" | "ending";
 type Menu = "none" | "pause" | "settings";
 
-const initialHud: HudState = {
-  title: "Earth Launch",
-  body: "Ignition sequence complete. Follow the trajectory through the solar system toward Saturn.",
-  phase: "launch",
-  speed: 0,
-  distance: 0,
-  scanProgress: 0,
-  prompt: "",
-  warning: ""
-};
-
 const newRun: MissionSnapshot = { checkpoint: "approach", elapsed: 0 };
 
 export default function App() {
@@ -35,12 +24,13 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [save, setSave] = useState(loadSave);
   const [run, setRun] = useState({ id: 0, start: newRun });
-  const [hud, setHud] = useState<HudState>(initialHud);
+  const [journey, setJourney] = useState<JourneyView>({ line: null, hint: null });
   const [view, setView] = useState<MissionView | null>(null);
   const [result, setResult] = useState({ elapsed: 0, lettersSent: false });
   const [input] = useState(() => new InputManager(settings));
   const [audio] = useState(() => new StormAudio());
   const stage = useRef<HTMLDivElement>(null);
+  const useMarker = useRef<HTMLDivElement>(null);
 
   const playing = screen === "journey" || screen === "mission";
   const paused = menu !== "none";
@@ -122,7 +112,6 @@ export default function App() {
   );
 
   const settingsPanel = <SettingsPanel settings={settings} onChange={setSettings} onBack={() => setMenu(playing ? "pause" : "none")} />;
-  const key = (action: Parameters<InputManager["label"]>[0]) => input.label(action);
 
   return (
     <main className="app-shell">
@@ -137,12 +126,13 @@ export default function App() {
             key={`${screen}-${run.id}`}
           >
             {screen === "journey" ? (
-              <InterstellarGame input={input} onHudUpdate={setHud} />
+              <InterstellarGame input={input} onView={setJourney} />
             ) : (
               <MillerMission
                 input={input}
                 audio={audio}
                 start={run.start}
+                useMarker={useMarker}
                 onView={setView}
                 onCheckpoint={onCheckpoint}
                 onComplete={onComplete}
@@ -153,19 +143,14 @@ export default function App() {
       ) : null}
 
       {screen === "journey" ? (
-        <HUD
-          state={hud}
-          hints={[
-            "Mouse or arrows steer",
-            `${key("forward")}/${key("back")} throttle`,
-            `${key("left")}/${key("right")} roll`,
-            `${key("boost")} boost`,
-            `${key("interact")} land`,
-            "Esc pause"
-          ]}
-        />
+        <div className="mission-hud">
+          <div className="lower">
+            {journey.hint ? <HintView hint={journey.hint} input={input} /> : null}
+            {journey.line ? <Dialogue line={journey.line} /> : null}
+          </div>
+        </div>
       ) : null}
-      {screen === "mission" && view ? <MissionHud view={view} subtitles={settings.subtitles} /> : null}
+      {screen === "mission" && view ? <MissionHud view={view} input={input} useMarker={useMarker} /> : null}
 
       {screen === "title" ? (
         <div className="title-screen" style={{ backgroundImage: `url(${titleArt})` }}>
@@ -189,9 +174,7 @@ export default function App() {
               <button type="button" onClick={() => setMenu("settings")}>
                 Settings
               </button>
-              <p className="keys">
-                Mouse to look and steer. {keyLine(settings)} A gamepad works too. The mission is an early version in plain shapes.
-              </p>
+              <p className="keys">An early version in plain shapes. Play with a mouse and keyboard, or a gamepad.</p>
             </div>
           )}
         </div>
@@ -230,6 +213,12 @@ export default function App() {
           ) : (
             <div className="title-menu">
               <h1>Paused</h1>
+              {screen === "mission" && view?.objective ? (
+                <p>
+                  {view.objective}.<br />
+                  {watchTime(view.elapsed)} on your watch, {earthTime(view.elapsed)} on Earth.
+                </p>
+              ) : null}
               <button type="button" onClick={resume}>
                 Resume
               </button>
@@ -252,7 +241,3 @@ export default function App() {
   );
 }
 
-function keyLine(settings: Settings) {
-  const first = (action: keyof Settings["bindings"]) => settings.bindings[action][0]?.replace(/^Key/, "") ?? "?";
-  return `${first("forward")}, ${first("left")}, ${first("back")}, ${first("right")} to move, ${first("interact")} to use, Esc to pause.`;
-}

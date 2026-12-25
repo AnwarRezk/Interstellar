@@ -3,6 +3,9 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { StormAudio } from "../audio/StormAudio";
 import { Ship } from "../components/Ship";
+import type { Line } from "../guide/cast";
+import type { Hint } from "../guide/Coach";
+import { MissionGuide } from "../guide/missionGuide";
 import type { InputManager } from "../input/InputManager";
 import { body } from "./character";
 import { spots } from "./level";
@@ -12,7 +15,6 @@ import {
   guideSpot,
   isIndoors,
   objective,
-  padDistance,
   snapshot,
   spotInReach,
   stepMission,
@@ -26,24 +28,27 @@ import { stormColour, Weather, type WeatherFrame } from "./Weather";
 
 export interface MissionView {
   phase: Phase;
+  /** Shown on the pause screen only. */
   objective: string;
-  prompt: string;
-  /** 0 to 1 while a hold action is under way, otherwise null. */
-  progress: number | null;
+  /** The thing in reach, drawn beside the thing itself. */
+  use: string | null;
+  /** 0 to 1 while a hold action is under way. */
+  progress: number;
+  hint: Hint | null;
+  line: Line | null;
   elapsed: number;
-  speaker: string;
-  subtitle: string;
-  speed: number;
-  distance: number;
+  /** Time on Earth is announced at the turning points instead of ticking in a corner. */
+  announceTime: boolean;
   seaUrgency: number;
   failReason: FailReason | null;
-  lettersSent: boolean;
 }
 
 interface MillerMissionProps {
   input: InputManager;
   audio: StormAudio;
   start: MissionSnapshot;
+  /** The element drawn beside whatever is in reach. It is moved directly, every frame. */
+  useMarker: React.RefObject<HTMLDivElement | null>;
   onView: (view: MissionView) => void;
   onCheckpoint: (snapshot: MissionSnapshot) => void;
   onComplete: (result: { elapsed: number; lettersSent: boolean }) => void;
@@ -52,40 +57,33 @@ interface MillerMissionProps {
 const restartAfter = 2.2;
 const beacon = new THREE.Vector3(-26.6, 5, -2.2);
 
-function describe(state: MissionState, input: InputManager): MissionView {
+const announceSeconds = 6;
+
+function describe(state: MissionState, hint: Hint | null, turningPoint: number): MissionView {
   const spot = spotInReach(state);
-  const use = input.label("interact");
-  let prompt = "";
-  if (state.phase === "approach" && canLand(state)) prompt = `${use}  Land`;
-  else if (state.phase === "approach" && padDistance(state) < 90) prompt = "Slow down and come closer to land";
-  else if (spot) prompt = `${use}  ${spots[spot].label}`;
-  const progress =
-    state.phase === "dish" && state.dish > 0 && state.dish < 1
-      ? state.dish
-      : state.phase === "escape" && state.letters > 0 && !state.lettersSent
-        ? state.letters
-        : null;
-  const line = state.radio[0]?.line;
+  const holding = spot === "dish" ? state.dish : spot === "letters" ? state.letters : 0;
   return {
     phase: state.phase,
     objective: objective(state),
-    prompt,
-    progress,
+    use: spot ? spots[spot].label : null,
+    progress: holding,
+    hint: canLand(state) ? { control: "interact", verb: "Land" } : hint,
+    line: state.radio[0]?.line ?? null,
     elapsed: state.elapsed,
-    speaker: line?.speaker ?? "",
-    subtitle: line?.text ?? "",
-    speed: state.ship.speed,
-    distance: padDistance(state),
+    announceTime: state.elapsed - turningPoint < announceSeconds,
     seaUrgency: state.phase === "escape" ? Math.min(1, Math.max(0, (state.seaLevel + 2) / 2.15)) : 0,
-    failReason: state.failReason,
-    lettersSent: state.lettersSent
+    failReason: state.failReason
   };
 }
 
-export function MillerMission({ input, audio, start, onView, onCheckpoint, onComplete }: MillerMissionProps) {
+export function MillerMission({ input, audio, start, useMarker, onView, onCheckpoint, onComplete }: MillerMissionProps) {
   const { camera, scene } = useThree();
   const state = useRef<MissionState>(null!);
   if (!state.current) state.current = createMission(start);
+  const guide = useRef<MissionGuide>(null!);
+  if (!guide.current) guide.current = new MissionGuide();
+  const hint = useRef<Hint | null>(null);
+  const turningPoint = useRef(-Infinity);
   const saved = useRef<MissionSnapshot>(start);
   const ship = useRef<THREE.Group>(null);
   const marker = useRef<THREE.Sprite>(null);
@@ -136,6 +134,8 @@ export function MillerMission({ input, audio, start, onView, onCheckpoint, onCom
     const phaseBefore = now.phase;
     const cues = stepMission(now, controls, { assist: input.settings.flightAssist }, dt);
 
+    hint.current = guide.current.step(now, controls, input.settings.guide === "guided", dt);
+
     cues.forEach((cue) => {
       audio.play(cue);
       if (cue === "land" || cue === "bridge" || cue === "fail") {
@@ -149,11 +149,14 @@ export function MillerMission({ input, audio, start, onView, onCheckpoint, onCom
     if (now.checkpoint !== saved.current.checkpoint) {
       saved.current = snapshot(now);
       onCheckpoint(saved.current);
+      turningPoint.current = now.elapsed;
     }
     if (now.phase === "failed" && now.phaseTime > restartAfter) {
       state.current = createMission(saved.current);
       eyeHeight.current = 0;
-      onView(describe(state.current, input));
+      guide.current.reset();
+      turningPoint.current = -Infinity;
+      onView(describe(state.current, null, turningPoint.current));
       return;
     }
     if (now.phase === "complete" && !reported.current) {
@@ -213,9 +216,22 @@ export function MillerMission({ input, audio, start, onView, onCheckpoint, onCom
       camera.rotation.set(character.pitch + pitch * motion, character.yaw, roll * motion, "YXZ");
     }
 
+    if (useMarker.current) {
+      const spot = spotInReach(now);
+      if (spot) {
+        const [x, y, z] = spots[spot].position;
+        camera.updateMatrixWorld();
+        const place = new THREE.Vector3(x, y + 0.3, z).project(camera);
+        // Keep it clear of the edges and of the dialogue when standing very close.
+        const across = Math.min(0.8, Math.max(0.2, place.x / 2 + 0.5));
+        const down = Math.min(0.62, Math.max(0.2, 0.5 - place.y / 2));
+        useMarker.current.style.left = `${across * 100}%`;
+        useMarker.current.style.top = `${down * 100}%`;
+      }
+    }
     if (marker.current) {
       const spot = input.settings.guide === "guided" ? guideSpot(now) : null;
-      marker.current.visible = spot !== null;
+      marker.current.visible = spot !== null && spot !== spotInReach(now);
       if (spot) {
         const [x, y, z] = spots[spot].position;
         marker.current.position.set(x, y + 0.75 + Math.sin(time * 3) * 0.06, z);
@@ -244,7 +260,7 @@ export function MillerMission({ input, audio, start, onView, onCheckpoint, onCom
     viewClock.current += dt;
     if (viewClock.current > 0.08 || now.phase !== phaseBefore) {
       viewClock.current = 0;
-      onView(describe(now, input));
+      onView(describe(now, hint.current, turningPoint.current));
     }
   });
 

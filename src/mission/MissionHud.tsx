@@ -1,6 +1,9 @@
+import type { RefObject } from "react";
+import { Dialogue, HintView, KeyCap } from "../guide/Dialogue";
+import type { InputManager } from "../input/InputManager";
 import type { FailReason } from "./mission";
 import type { MissionView } from "./MillerMission";
-import { earthTime, watchTime } from "./time";
+import { earthTime } from "./time";
 
 const failText: Record<FailReason, string> = {
   sea: "The sea took you.",
@@ -10,42 +13,32 @@ const failText: Record<FailReason, string> = {
   crash: "The ship didn't make it."
 };
 
-export function MissionHud({ view, subtitles }: { view: MissionView; subtitles: boolean }) {
-  const flying = view.phase === "approach";
+interface MissionHudProps {
+  view: MissionView;
+  input: InputManager;
+  useMarker: RefObject<HTMLDivElement | null>;
+}
+
+/** Nothing here is permanent. An empty screen is the normal state. */
+export function MissionHud({ view, input, useMarker }: MissionHudProps) {
   const failed = view.phase === "failed";
   return (
     <div className="mission-hud">
-      {view.objective ? <p className="objective">{view.objective}</p> : null}
-      <dl className="clocks">
-        <div>
-          <dt>Your watch</dt>
-          <dd>{watchTime(view.elapsed)}</dd>
-        </div>
-        <div className="earth">
-          <dt>Gone on Earth</dt>
-          <dd>{earthTime(view.elapsed)}</dd>
-        </div>
-      </dl>
-      {flying ? (
-        <p className="flight-line">
-          <span>{Math.round(view.speed)} m/s</span>
-          <span>{Math.round(view.distance)} m to the light</span>
+      {view.seaUrgency > 0 ? <div className="danger" style={{ opacity: view.seaUrgency * view.seaUrgency }} /> : null}
+      {view.announceTime ? (
+        <p className="time-passed">
+          <b>{earthTime(view.elapsed)}</b> gone on Earth
         </p>
       ) : null}
-      {view.phase !== "approach" && !failed ? <div className="dot" /> : null}
-      {view.seaUrgency > 0 ? <div className="danger" style={{ opacity: view.seaUrgency * view.seaUrgency }} /> : null}
+      <div className="use" ref={useMarker} hidden={!view.use}>
+        <span className="ring" style={{ "--done": view.progress } as React.CSSProperties}>
+          <KeyCap caps={input.caps("interact")} />
+        </span>
+        {view.use}
+      </div>
       <div className="lower">
-        {view.progress !== null ? (
-          <div className="hold" role="progressbar" aria-valuenow={Math.round(view.progress * 100)}>
-            <div style={{ width: `${view.progress * 100}%` }} />
-          </div>
-        ) : null}
-        {view.prompt ? <p className="use">{view.prompt}</p> : null}
-        {subtitles && view.subtitle ? (
-          <p className="subtitle">
-            <b>{view.speaker}</b> {view.subtitle}
-          </p>
-        ) : null}
+        {view.hint ? <HintView hint={view.hint} input={input} /> : null}
+        {view.line ? <Dialogue line={view.line} /> : null}
       </div>
       {failed && view.failReason ? (
         <div className="failed">

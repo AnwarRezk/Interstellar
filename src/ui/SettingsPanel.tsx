@@ -30,7 +30,7 @@ export function SettingsPanel({ settings, onChange, onBack }: SettingsPanelProps
       <input type="range" min={min} max={max} step={0.05} value={settings[key]} onChange={(event) => set(key, Number(event.target.value))} />
     </label>
   );
-  const toggle = (key: "invertY" | "flightAssist" | "vibration" | "subtitles", label: string) => (
+  const toggle = (key: "invertY" | "flightAssist" | "vibration", label: string) => (
     <label>
       <span>{label}</span>
       <input type="checkbox" checked={settings[key]} onChange={(event) => set(key, event.target.checked)} />
@@ -46,8 +46,8 @@ export function SettingsPanel({ settings, onChange, onBack }: SettingsPanelProps
           <label>
             <span>Guidance</span>
             <select value={settings.guide} onChange={(event) => set("guide", event.target.value as Settings["guide"])}>
-              <option value="guided">Guided: light the next step</option>
-              <option value="explorer">Explorer: follow the signs</option>
+              <option value="guided">Guided: Pell helps you find it</option>
+              <option value="explorer">Explorer: find it yourself</option>
             </select>
           </label>
           {toggle("flightAssist", "Flight assist")}
@@ -65,7 +65,6 @@ export function SettingsPanel({ settings, onChange, onBack }: SettingsPanelProps
           </label>
           {slider("cameraMotion", "Camera motion", 0, 1)}
           {slider("volume", "Volume", 0, 1)}
-          {toggle("subtitles", "Subtitles")}
         </section>
         <section>
           <h3>Keys</h3>

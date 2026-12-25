@@ -2,7 +2,8 @@ import type { InputFrame } from "../input/frame";
 import { landingRange, landingSpeed, makeStormShip, stepStormShip, type StormShip } from "../flight/storm";
 import { body, makeCharacter, stepCharacter, type Character } from "./character";
 import { controlRoom, hall, hallFloor, ladders, padCentre, platformTop, pumpOrder, solids, spots, type Box, type SpotId } from "./level";
-import { lines, type Line, type LineId } from "./script";
+import type { Line } from "../guide/cast";
+import { lines, type LineId } from "./script";
 
 export type Phase =
   | "approach"
@@ -41,7 +42,7 @@ export interface MissionState {
   lettersSent: boolean;
   bridgeBroken: boolean;
   gust: { x: number; z: number; strength: number };
-  radio: { id: LineId; line: Line; left: number }[];
+  radio: { line: Line; left: number; guidance: boolean }[];
 }
 
 export interface MissionOptions {
@@ -121,8 +122,15 @@ export function createMission(from: MissionSnapshot = { checkpoint: "approach", 
   return state;
 }
 
+/** Story lines push any waiting guidance aside, because the moment it was for has passed. */
 function say(state: MissionState, id: LineId) {
-  state.radio.push({ id, line: lines[id], left: lines[id].seconds });
+  state.radio = state.radio.filter((entry) => !entry.guidance);
+  state.radio.push({ line: lines[id], left: lines[id].seconds, guidance: false });
+}
+
+/** Queues a line of guidance behind whatever is being said. */
+export function tell(state: MissionState, line: Line) {
+  state.radio.push({ line, left: line.seconds, guidance: true });
 }
 
 function enter(state: MissionState, phase: Phase) {
