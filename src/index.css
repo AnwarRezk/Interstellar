@@ -1,8 +1,6 @@
 :root {
   color-scheme: dark;
-  font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-    sans-serif;
+  font-family: "Archivo Variable", system-ui, sans-serif;
   background: #02040b;
   color: #eef6ff;
 }
@@ -36,187 +34,301 @@ canvas {
   inset: 0;
 }
 
-.title-screen,
-.pause,
-.ending {
+.menu-screen {
   position: fixed;
   inset: 0;
   z-index: 20;
   display: flex;
-  flex-direction: column;
-  justify-content: safe center;
-  align-items: flex-start;
-  gap: 12px;
-  padding: clamp(20px, 5vh, 70px) clamp(20px, 7vw, 110px);
+  align-items: safe center;
+  padding: clamp(20px, 5vh, 64px) clamp(28px, 8vw, 132px);
   overflow-y: auto;
+  animation: fade 0.25s both;
 }
 
-.title-screen {
-  background: #050506 62% 45% / cover no-repeat;
+.title-screen,
+.ending {
+  background: #060608;
+}
+
+.title-screen img {
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: 74%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 45% 50%;
+  mask-image: linear-gradient(90deg, transparent, #000 42%);
+  animation: drift 60s ease-in-out infinite alternate;
+}
+
+.paused .mission-hud {
+  visibility: hidden;
 }
 
 .pause {
-  background: rgba(6, 9, 11, 0.8);
+  background: linear-gradient(90deg, rgba(7, 10, 12, 0.94), rgba(7, 10, 12, 0.72) 45%, rgba(7, 10, 12, 0.25));
 }
 
-.ending {
-  background: #11181c;
-}
-
-.title-screen::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  background: linear-gradient(90deg, rgba(4, 4, 6, 0.92), rgba(4, 4, 6, 0.55) 45%, transparent 75%);
-}
-
-.title-menu {
+.menu {
   position: relative;
+  width: min(430px, 100%);
+}
+
+.menu.compact {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  max-width: 440px;
+  width: min(620px, 100%);
 }
 
-.title-menu h1,
-.ending h1 {
-  margin: 0;
-  font-size: clamp(34px, 5vw, 56px);
-  line-height: 1.02;
-  letter-spacing: -0.02em;
+/* Long lists keep the explanation at the top, where it can't fall off a short screen. */
+.menu.compact h1 {
+  margin-bottom: 10px;
+}
+
+.menu.compact ul {
+  order: 1;
+}
+
+.menu h1 {
+  margin: 0 0 clamp(18px, 4vh, 36px);
+  font-size: 34px;
+  font-weight: 760;
+  font-stretch: 116%;
+  line-height: 1.05;
+  letter-spacing: -0.015em;
   text-wrap: balance;
+  color: #fbf5ea;
 }
 
-.title-menu p {
-  margin: 6px 0 14px;
-  font-size: 17px;
-  line-height: 1.5;
-  color: #e9e2d8;
+.menu.large h1 {
+  font-size: clamp(40px, 5.6vw, 76px);
+  font-weight: 820;
+  font-stretch: 125%;
+  line-height: 0.94;
+  letter-spacing: -0.03em;
 }
 
-.title-menu .keys {
-  margin-top: 14px;
-  font-size: 14px;
-  color: #bdb6ab;
+.menu ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.app-shell button {
-  min-height: 44px;
-  min-width: 220px;
-  padding: 10px 18px;
+.menu li {
+  animation: row-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* The chosen row is lit by a lamp, like the one that leads you to the station. */
+.menu button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  width: 100%;
+  min-height: 50px;
+  padding: 0;
   border: 0;
-  border-radius: 4px;
-  background: #ffb35c;
-  color: #1b1106;
+  background: none;
+  color: #b3aca0;
   font: inherit;
-  font-weight: 650;
+  font-size: 25px;
+  font-weight: 560;
+  font-stretch: 106%;
   text-align: left;
   cursor: pointer;
+  outline: none;
+  transition: color 0.12s, transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.title-menu button + button,
-.ending button + button,
-.app-shell button.quiet {
-  background: rgba(255, 255, 255, 0.13);
-  color: #fdf6ec;
+.menu button::before {
+  content: "";
+  position: absolute;
+  left: -26px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ffa04a;
+  box-shadow: 0 0 14px 5px rgba(255, 140, 50, 0.5);
+  opacity: 0;
+  scale: 0.2;
+  transition: opacity 0.12s, scale 0.18s;
 }
 
-.app-shell button:hover {
-  filter: brightness(1.12);
+.menu button.chosen {
+  color: #fff8ec;
+  transform: translateX(6px);
 }
 
-.app-shell button:focus-visible,
-.settings input:focus-visible,
-.settings select:focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: 2px;
+.menu button.chosen::before {
+  opacity: 1;
+  scale: 1;
 }
 
-.ending dl {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px 44px;
-  margin: 14px 0 22px;
+.menu button:active {
+  color: #ffb35c;
+  transform: translateX(10px);
 }
 
-.ending dt {
-  font-size: 13px;
-  color: #b9c4ca;
+.menu.compact button {
+  min-height: 42px;
+  font-size: 19px;
 }
 
-.ending dd {
-  margin: 2px 0 0;
-  font-size: 28px;
-  font-weight: 650;
+.menu .label {
+  flex: 1;
 }
 
-.settings {
-  position: relative;
-  width: min(860px, 100%);
-  margin: auto 0;
-  padding: 24px;
-  border-radius: 6px;
-  background: rgba(16, 20, 23, 0.95);
+.menu .value {
+  min-width: 118px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
-.settings h2 {
-  margin: 0 0 4px;
-}
-
-.settings h3 {
-  margin: 18px 0 8px;
-  font-size: 15px;
+.menu .chosen .value {
   color: #ffb35c;
 }
 
-.settings-columns {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
-  gap: 0 40px;
-  margin-bottom: 18px;
+.menu .value.choice::before,
+.menu .value.choice::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 2px 0 0 2px;
+  opacity: 0;
 }
 
-.settings label,
-.binding {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  min-height: 40px;
+.menu .value.choice::before {
+  margin: 0 12px 2px 0;
+  rotate: -45deg;
+}
+
+.menu .value.choice::after {
+  margin: 0 2px 2px 10px;
+  rotate: 135deg;
+}
+
+.menu .chosen .value.choice::before,
+.menu .chosen .value.choice::after {
+  opacity: 1;
+}
+
+.menu .level {
+  width: 170px;
+  padding: 15px 0;
+  touch-action: none;
+}
+
+.menu .level span {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: #b3aca0;
+}
+
+.menu .level {
+  background: linear-gradient(rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.2)) 0 50% / 100% 4px no-repeat;
+}
+
+.menu .chosen .level span {
+  background: #ffb35c;
+}
+
+.menu .level + .value {
+  min-width: 58px;
+}
+
+.menu .detail {
+  min-height: 3em;
+  margin: clamp(14px, 3vh, 26px) 0 0;
+  max-width: 40ch;
+  font-size: 16px;
+  line-height: 1.5;
+  text-wrap: pretty;
+  color: #cfc7ba;
+  animation: fade 0.25s both;
+}
+
+.menu.compact .detail {
+  min-height: 1.5em;
+  max-width: none;
+  margin: 0 0 20px;
+}
+
+.menu .goal {
+  margin: -10px 0 26px;
+  font-size: 18px;
+  line-height: 1.45;
+  color: #f0e8db;
+}
+
+.menu .goal span {
+  display: block;
   font-size: 15px;
+  color: #b9b1a4;
 }
 
-.settings select {
-  max-width: 260px;
-  padding: 7px;
-  border: 1px solid #59646b;
-  border-radius: 4px;
-  background: #20272b;
-  color: inherit;
-  font: inherit;
+.menu dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 40px;
+  margin: 0 0 34px;
 }
 
-.settings input {
-  accent-color: #ffb35c;
+.menu dt {
+  font-size: 15px;
+  color: #b9b1a4;
 }
 
-.settings input[type="checkbox"] {
-  width: 20px;
-  height: 20px;
+.menu dd {
+  margin: 2px 0 0;
+  font-size: 26px;
+  font-weight: 700;
+  color: #ffbe75;
 }
 
-.app-shell button.quiet {
-  margin-top: 10px;
+.ending .menu {
+  width: min(560px, 100%);
 }
 
-.app-shell .binding button {
-  min-width: 120px;
-  min-height: 32px;
-  padding: 4px 12px;
-  background: #2b3338;
-  color: #fdf6ec;
+.curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  display: grid;
+  place-items: center;
+  background: #050607;
+  pointer-events: none;
+  animation: lift 2.4s both;
+}
+
+.curtain p {
+  font-size: clamp(30px, 4.6vw, 58px);
+  font-weight: 780;
+  font-stretch: 122%;
+  letter-spacing: -0.02em;
   text-align: center;
+  color: #fbf5ea;
+  animation: fade 0.6s 0.1s both;
+}
+
+.curtain span {
+  display: block;
+  margin-top: 6px;
+  font-size: 18px;
+  font-weight: 480;
+  font-stretch: 100%;
+  letter-spacing: 0;
+  color: #ffb35c;
+}
+
+@media (max-height: 760px) {
+  .menu.compact button {
+    min-height: 34px;
+    font-size: 17px;
+  }
 }
 
 .mission-hud {
@@ -398,6 +510,36 @@ canvas {
   padding: 0 6px;
 }
 
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes row-in {
+  from {
+    opacity: 0;
+    translate: -14px 0;
+  }
+}
+
+@keyframes drift {
+  to {
+    transform: scale(1.07);
+  }
+}
+
+@keyframes lift {
+  0%,
+  62% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
 @keyframes arrive {
   from {
     opacity: 0;
@@ -442,7 +584,9 @@ canvas {
   .hint,
   .said span,
   .voice,
-  .mouse {
+  .mouse,
+  .menu li,
+  .title-screen img {
     animation: none;
   }
 }

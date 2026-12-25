@@ -5,22 +5,31 @@ import { InterstellarGame, type JourneyView } from "./components/InterstellarGam
 import { Dialogue, HintView } from "./guide/Dialogue";
 import { InputManager } from "./input/InputManager";
 import { MillerMission, type MissionView } from "./mission/MillerMission";
-import type { MissionSnapshot } from "./mission/mission";
+import type { Checkpoint, MissionSnapshot } from "./mission/mission";
 import { MissionHud } from "./mission/MissionHud";
 import { loadSave, writeSave } from "./mission/save";
 import { earthTime, watchTime } from "./mission/time";
 import { loadSettings, pixelRatio, saveSettings, type Settings } from "./settings/settings";
+import { Menu, type MenuRow } from "./ui/Menu";
 import { SettingsPanel } from "./ui/SettingsPanel";
 import titleArt from "./ui/title.jpg";
 
 type Screen = "title" | "journey" | "mission" | "ending";
-type Menu = "none" | "pause" | "settings";
+type Panel = "none" | "pause" | "settings" | "startOver";
 
 const newRun: MissionSnapshot = { checkpoint: "approach", elapsed: 0 };
 
+const checkpointNames: Record<Checkpoint, string> = {
+  approach: "On the way in",
+  secured: "Landed on the pad",
+  pumped: "Pumps running",
+  aligned: "Dish turned, station sinking"
+};
+
 export default function App() {
   const [screen, setScreen] = useState<Screen>("title");
-  const [menu, setMenu] = useState<Menu>("none");
+  const [menu, setMenu] = useState<Panel>("none");
+  const [cameFrom, setCameFrom] = useState<string>();
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [save, setSave] = useState(loadSave);
   const [run, setRun] = useState({ id: 0, start: newRun });
@@ -34,6 +43,9 @@ export default function App() {
 
   const playing = screen === "journey" || screen === "mission";
   const paused = menu !== "none";
+  // Resizing the picture while the game is paused would leave it black, so quality waits for the game to run.
+  const quality = useRef(settings.quality);
+  if (!paused) quality.current = settings.quality;
 
   useEffect(() => {
     input.settings = settings;
@@ -54,9 +66,14 @@ export default function App() {
   }, [input]);
 
   useEffect(() => {
-    input.onInterrupted = () => setMenu((current) => (current === "none" ? "pause" : current));
+    input.onInterrupted = () => {
+      if (menu !== "none") return;
+      setCameFrom(undefined);
+      setMenu("pause");
+    };
     input.onTogglePause = () => {
       if (menu === "none") {
+        setCameFrom(undefined);
         setMenu("pause");
         input.unlock();
       } else if (menu === "pause") {
@@ -66,18 +83,6 @@ export default function App() {
   }, [input, menu, resume]);
 
   useEffect(() => audio.setPaused(paused || screen !== "mission"), [audio, paused, screen]);
-
-  // The pad is normally read while the game runs, so watch for Start here while it is paused.
-  useEffect(() => {
-    if (menu !== "pause") return;
-    let wasDown = true;
-    const timer = window.setInterval(() => {
-      const down = navigator.getGamepads?.().some((pad) => pad?.buttons[9]?.pressed) ?? false;
-      if (down && !wasDown) resume();
-      wasDown = down;
-    }, 50);
-    return () => window.clearInterval(timer);
-  }, [menu, resume]);
 
   // The stage only exists once a game screen is showing, so take the mouse right after it mounts.
   useEffect(() => {
@@ -95,6 +100,7 @@ export default function App() {
 
   const quit = () => {
     input.unlock();
+    setCameFrom(undefined);
     setMenu("none");
     setScreen("title");
   };
@@ -111,18 +117,82 @@ export default function App() {
     [input]
   );
 
-  const settingsPanel = <SettingsPanel settings={settings} onChange={setSettings} onBack={() => setMenu(playing ? "pause" : "none")} />;
+  const openPanel = (panel: Panel) => {
+    setCameFrom(panel);
+    setMenu(panel);
+  };
+  const closePanel = () => setMenu(playing ? "pause" : "none");
+  const settingsRow: MenuRow = {
+    id: "settings",
+    label: "Settings",
+    detail: "Guidance, keys, picture and sound.",
+    onSelect: () => openPanel("settings")
+  };
+  const settingsPanel = <SettingsPanel settings={settings} onChange={setSettings} onBack={closePanel} />;
+  const progress = save.current && save.current.checkpoint !== "approach" ? save.current : null;
+
+  const titleRows: MenuRow[] = [
+    ...(progress
+      ? [
+          {
+            id: "continue",
+            label: "Continue",
+            detail: `Relay Four. ${checkpointNames[progress.checkpoint]}, ${earthTime(progress.elapsed)} gone on Earth.`,
+            onSelect: () => playMission(progress)
+          }
+        ]
+      : []),
+    {
+      id: "startOver",
+      label: progress ? "Start over" : "Relay Four",
+      detail: progress
+        ? "Fly the mission again from the beginning."
+        : "A relay station has gone quiet on Miller's planet. Get it talking before it sinks.",
+      onSelect: () => (progress ? openPanel("startOver") : playMission(newRun))
+    },
+    {
+      id: "journey",
+      label: "Free flight",
+      detail: "From Earth to Gargantua, at your own pace.",
+      onSelect: () => {
+        setJourney({ line: null, hint: null });
+        setRun((current) => ({ ...current, id: current.id + 1 }));
+        setScreen("journey");
+      }
+    },
+    settingsRow
+  ];
+  const pauseRows: MenuRow[] = [
+    { id: "resume", label: "Resume", detail: "Pick up where you stopped.", onSelect: resume },
+    ...(screen === "mission"
+      ? [
+          {
+            id: "checkpoint",
+            label: "Last checkpoint",
+            detail: `Go back to: ${checkpointNames[(save.current ?? newRun).checkpoint].toLowerCase()}.`,
+            onSelect: () => playMission(save.current ?? newRun)
+          }
+        ]
+      : []),
+    settingsRow,
+    {
+      id: "quit",
+      label: "Leave",
+      detail: screen === "mission" ? "Back to the title. Your last checkpoint is kept." : "Back to the title.",
+      onSelect: quit
+    }
+  ];
 
   return (
-    <main className="app-shell">
+    <main className={paused ? "app-shell paused" : "app-shell"}>
       {playing ? (
         <div className="stage" ref={stage}>
           <Canvas
             shadows={screen === "journey"}
             frameloop={paused ? "never" : "always"}
-            dpr={Math.min(pixelRatio[settings.quality], window.devicePixelRatio * (settings.quality === "low" ? 0.75 : 1))}
+            dpr={Math.min(pixelRatio[quality.current], window.devicePixelRatio * (quality.current === "low" ? 0.75 : 1))}
             camera={{ position: [0, 18, 48], fov: 68, near: 0.1, far: 24000 }}
-            gl={{ antialias: settings.quality !== "low", powerPreference: "high-performance" }}
+            gl={{ antialias: quality.current !== "low", powerPreference: "high-performance" }}
             key={`${screen}-${run.id}`}
           >
             {screen === "journey" ? (
@@ -153,88 +223,86 @@ export default function App() {
       {screen === "mission" && view ? <MissionHud view={view} input={input} useMarker={useMarker} /> : null}
 
       {screen === "title" ? (
-        <div className="title-screen" style={{ backgroundImage: `url(${titleArt})` }}>
+        <div className="menu-screen title-screen">
+          <img src={titleArt} alt="" />
           {menu === "settings" ? (
             settingsPanel
+          ) : menu === "startOver" ? (
+            <Menu
+              key="startOver"
+              title="Start over?"
+              volume={settings.volume}
+              onBack={closePanel}
+              rows={[
+                { id: "keep", label: "Keep my progress", detail: "Back to the title.", onSelect: closePanel },
+                {
+                  id: "clear",
+                  label: "Start from the beginning",
+                  detail: "This replaces your saved checkpoint.",
+                  onSelect: () => playMission(newRun)
+                }
+              ]}
+            />
           ) : (
-            <div className="title-menu">
-              <h1>Interstellar Journey</h1>
-              <p>Relay Four has gone quiet. Every minute on Miller's planet costs two months on Earth.</p>
-              {save.current && save.current.checkpoint !== "approach" ? (
-                <button type="button" onClick={() => playMission(save.current!)}>
-                  Continue mission
-                </button>
-              ) : null}
-              <button type="button" onClick={() => playMission(newRun)}>
-                {save.finished || (save.current && save.current.checkpoint !== "approach") ? "Restart mission" : "Start mission"}
-              </button>
-              <button type="button" onClick={() => setScreen("journey")}>
-                Free flight
-              </button>
-              <button type="button" onClick={() => setMenu("settings")}>
-                Settings
-              </button>
-              <p className="keys">An early version in plain shapes. Play with a mouse and keyboard, or a gamepad.</p>
-            </div>
+            <Menu key="title" title="Interstellar Journey" large volume={settings.volume} rows={titleRows} first={cameFrom} />
           )}
         </div>
       ) : null}
 
       {screen === "ending" ? (
-        <div className="ending">
-          <h1>Relay Four is talking again</h1>
-          <dl>
-            <div>
-              <dt>On your watch</dt>
-              <dd>{watchTime(result.elapsed)}</dd>
-            </div>
-            <div>
-              <dt>On Earth</dt>
-              <dd>{earthTime(result.elapsed)}</dd>
-            </div>
-            <div>
-              <dt>Old letters</dt>
-              <dd>{result.lettersSent ? "412 sent" : "Lost with the station"}</dd>
-            </div>
-          </dl>
-          <button type="button" onClick={() => playMission(newRun)}>
-            Play again
-          </button>
-          <button type="button" onClick={quit}>
-            Main menu
-          </button>
+        <div className="menu-screen ending">
+          <Menu
+            title="Relay Four is talking again"
+            volume={settings.volume}
+            onBack={quit}
+            rows={[
+              { id: "title", label: "Finish", detail: "Back to the title.", onSelect: quit },
+              { id: "again", label: "Fly it again", detail: "Same storm. Maybe a different choice.", onSelect: () => playMission(newRun) }
+            ]}
+          >
+            <dl>
+              <div>
+                <dt>Your watch</dt>
+                <dd>{watchTime(result.elapsed)}</dd>
+              </div>
+              <div>
+                <dt>Earth</dt>
+                <dd>{earthTime(result.elapsed)}</dd>
+              </div>
+              <div>
+                <dt>Old letters</dt>
+                <dd>{result.lettersSent ? "412 sent" : "Lost"}</dd>
+              </div>
+            </dl>
+          </Menu>
         </div>
       ) : null}
 
       {playing && paused ? (
-        <div className="pause">
+        <div className="menu-screen pause">
           {menu === "settings" ? (
             settingsPanel
           ) : (
-            <div className="title-menu">
-              <h1>Paused</h1>
+            <Menu key="pause" title="Paused" volume={settings.volume} rows={pauseRows} first={cameFrom === "settings" ? "settings" : undefined} onBack={resume} onStart={resume}>
               {screen === "mission" && view?.objective ? (
-                <p>
-                  {view.objective}.<br />
-                  {watchTime(view.elapsed)} on your watch, {earthTime(view.elapsed)} on Earth.
+                <p className="goal">
+                  {view.objective}.
+                  <span>
+                    {watchTime(view.elapsed)} on your watch, {earthTime(view.elapsed)} on Earth
+                  </span>
                 </p>
               ) : null}
-              <button type="button" onClick={resume}>
-                Resume
-              </button>
-              {screen === "mission" ? (
-                <button type="button" onClick={() => playMission(save.current ?? newRun)}>
-                  Restart from checkpoint
-                </button>
-              ) : null}
-              <button type="button" onClick={() => setMenu("settings")}>
-                Settings
-              </button>
-              <button type="button" onClick={quit}>
-                Main menu
-              </button>
-            </div>
+            </Menu>
           )}
+        </div>
+      ) : null}
+
+      {playing ? (
+        <div className="curtain" key={`curtain-${run.id}`} aria-hidden="true">
+          <p>
+            {screen === "mission" ? "Relay Four" : "Free flight"}
+            <span>{screen === "mission" ? "Miller's planet" : "Leaving Earth"}</span>
+          </p>
         </div>
       ) : null}
     </main>

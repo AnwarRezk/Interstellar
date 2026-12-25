@@ -69,7 +69,9 @@ export class InputManager {
     if (document.pointerLockElement) document.exitPointerLock();
   }
 
+  /** Forgets everything pressed so far. A button still down has to be let go before it counts again. */
   clear() {
+    this.readPad();
     this.held.clear();
     this.pressed.clear();
     this.mouseX = 0;
