@@ -56,7 +56,7 @@ const fragment = /* glsl */ `
   varying float fine;
   void main() {
     float reach = length(gl_PointCoord * 2.0 - 1.0);
-    float body = fine > 0.5 ? smoothstep(1.0, 0.2, reach) * 0.75 : pow(max(1.0 - reach, 0.0), 1.3) * 0.36;
+    float body = fine > 0.5 ? smoothstep(1.0, 0.2, reach) * 0.75 : pow(max(1.0 - reach, 0.0), 1.3) * 0.24;
     gl_FragColor = vec4(tint, body * strength);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
