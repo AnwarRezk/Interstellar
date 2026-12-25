@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { actionList, actions, defaultBindings, keyName, rebind, reservedCodes, type Action } from "../input/bindings";
 import type { Quality, Settings } from "../settings/settings";
 import { Menu, type MenuRow } from "./Menu";
+import { describeSpeed, speedMeter } from "./speed";
 
 interface SettingsPanelProps {
   settings: Settings;
@@ -133,6 +134,7 @@ export function SettingsPanel({ settings, onChange, onBack }: SettingsPanelProps
       const next = (qualities.indexOf(settings.quality) + direction + qualities.length) % qualities.length;
       set("quality", qualities[next]);
     };
+    const speed = describeSpeed(speedMeter.read());
     return (
       <Menu
         key={page}
@@ -142,6 +144,7 @@ export function SettingsPanel({ settings, onChange, onBack }: SettingsPanelProps
         onBack={toAll}
         rows={[
           { id: "quality", label: "Quality", value: qualityNames[settings.quality], detail: "Lower it if the game stutters. It changes when you resume.", onAdjust: step },
+          { id: "speed", label: "Speed", ...speed },
           slider("cameraMotion", "Camera motion", "Shake and sway. Turn it down if the sea makes you queasy.", 0, 1),
           slider("volume", "Volume", "Wind, engines and menus.", 0, 1),
           back(toAll)

@@ -80,6 +80,7 @@ export const solids: Box[] = [
   box("pumpB-body", "machine", 10.2, 11.8, hallFloor, -4.4, -4.8, -3.2),
   box("pumpC-body", "machine", 7.2, 8.8, hallFloor, -4.4, 4.2, 5.8),
   box("breaker-body", "machine", -2.6, -1.4, -5.6, -3.4, 8.7, 9),
+  box("hall-crates", "unseen", 12.1, 13.7, hallFloor, -4.4, 6.9, 8.7),
 
   // Main deck, with the stairwell cut out of its north-west corner
   box("deck-south", "deck", -8, 14, -0.3, 0, -1.8, 9),
@@ -103,6 +104,11 @@ export const solids: Box[] = [
   box("room-wall-south", "hull", -4, 8, 0, 4, 6, 6.3),
   box("log-console", "machine", 1, 3, 0, 1, -5.9, -5.2),
   box("letters-console", "machine", -2, 0, 0, 1, 5.2, 5.9),
+  box("room-bunks", "unseen", 5.2, 7.4, 0, 1.9, -6, -5),
+  box("room-lockers", "unseen", -4, -3.45, 0, 1.9, -5.9, -3.9),
+  box("room-post", "unseen", 0.35, 2.35, 0, 1.9, 5.65, 6),
+  box("room-racks", "unseen", 2.7, 4.2, 0, 1.95, 5.35, 6),
+  box("room-table", "unseen", 5.2, 7, 0, 0.8, 5, 6),
   box("ladder-back", "hull", 7.6, 7.7, 0, 4.3, -0.8, 0.8),
   box("roof-west", "deck", -4.3, 6.4, 4, 4.3, -6.3, 6.3),
   box("roof-north", "deck", 6.4, 7.7, 4, 4.3, -6.3, -0.8),

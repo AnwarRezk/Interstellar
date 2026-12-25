@@ -2,8 +2,10 @@ import { useFrame } from "@react-three/fiber";
 import { Suspense, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { airShader, airUniforms, noiseShader } from "./atmosphere";
-import { Sky } from "./Sky";
 import { hall } from "./level";
+import { Rain } from "./Rain";
+import { Sky } from "./Sky";
+import { Spray } from "./Spray";
 
 /** Lamps near enough to the water to leave light on it. */
 const seaLamps = [new THREE.Vector3(-26.6, 3.4, -2.2), new THREE.Vector3(-8.4, 3.2, 1.9), new THREE.Vector3(-1, 16.4, 1.7)];
@@ -85,8 +87,10 @@ const seaFragment = /* glsl */ `
     vec3 colour = mix(vec3(0.004, 0.014, 0.018), airColour(normalize(bounce)), mirror * 0.9);
 
     // Light coming through the thin tops of the waves.
-    float crest = smoothstep(0.6, 2.6, rise * open_);
-    colour += vec3(0.02, 0.085, 0.08) * crest * (0.4 + facing);
+    vec2 grain = vec2(dot(p, vec2(0.85, 0.53)), dot(p, vec2(-0.53, 0.85)));
+    float torn = fbm(grain * vec2(0.09, 0.05) + fbm(grain * 0.21) * 0.9 + time * 0.03);
+    float crest = smoothstep(1.3, 3.4, rise * open_ + (torn - 0.47) * 4.0);
+    colour += vec3(0.012, 0.055, 0.052) * crest * (0.3 + facing) * (0.5 + skin);
 
     // The path of light from Gargantua, and from the station's lamps.
     float path = pow(max(dot(bounce, normalize(holeWay + vec3(0.0, 0.05, 0.0))), 0.0), 26.0);
@@ -102,7 +106,10 @@ const seaFragment = /* glsl */ `
     vec2 drift = p + vec2(fbm(p * 0.5), fbm(p * 0.5 + 5.0)) * 1.6 - time * vec2(0.18, 0.11);
     float web = smoothstep(0.8, 0.97, 1.0 - abs(2.0 * fbm(drift * 0.85) - 0.94)) * mix(0.6, 1.0, skin);
     float lace = fbm(vec2(dot(p, vec2(0.85, 0.53)) * 0.22, dot(p, vec2(-0.53, 0.85)) * 0.75) + time * 0.12);
-    float caps = smoothstep(1.5, 2.9, rise + small * 1.6 + (lace - 0.5) * 3.4) * open_;
+    // A breaking crest is solid white along its top and tears into lace behind it.
+    float breaking = smoothstep(1.3, 2.9, rise + small * 1.3 + (torn - 0.47) * 6.5) * open_;
+    float froth = fbm(grain * vec2(0.55, 1.15) + torn * 4.0 - time * 0.2) * 0.7 + skin * 0.3;
+    float caps = breaking * smoothstep(0.62 - breaking * 0.3, 0.76 - breaking * 0.2, froth + breaking * 0.1);
     float streaks = smoothstep(0.5, 0.75, lace) * mix(0.16, 0.6 * web, near);
     vec2 pad = abs(p - vec2(-34.0, 0.0)) - vec2(7.6, 7.6);
     vec2 deck = abs(p - vec2(3.0, 0.0)) - vec2(11.4, 9.4);
@@ -121,30 +128,6 @@ const seaFragment = /* glsl */ `
     gl_FragColor = vec4(colour, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
-  }
-`;
-
-const rainVertex = /* glsl */ `
-  uniform float time;
-  uniform vec3 eye;
-  uniform vec2 wind;
-  attribute float tail;
-  varying float shade;
-  const vec3 size = vec3(44.0, 28.0, 44.0);
-  void main() {
-    vec3 fall = vec3(wind.x, -26.0, wind.y);
-    vec3 drop = position * size + fall * time;
-    drop = mod(drop - eye + size * 0.5, size) - size * 0.5 + eye;
-    drop -= fall * tail * 0.028;
-    shade = 1.0 - tail;
-    gl_Position = projectionMatrix * viewMatrix * vec4(drop, 1.0);
-  }
-`;
-
-const rainFragment = /* glsl */ `
-  varying float shade;
-  void main() {
-    gl_FragColor = vec4(0.62, 0.72, 0.78, 0.05 + shade * 0.22);
   }
 `;
 
@@ -181,16 +164,14 @@ export interface WeatherFrame {
   /** 0 in full storm, 1 when the clouds have parted. */
   clearing: number;
   flash: number;
-  raining: boolean;
-  windX: number;
-  windZ: number;
+  /** 0 to 1. */
+  gust: number;
   tiltX: number;
   tiltZ: number;
 }
 
 export function Weather({ frame }: { frame: React.RefObject<WeatherFrame> }) {
   const sea = useRef<THREE.Mesh>(null);
-  const rain = useRef<THREE.LineSegments>(null);
   const seaMaterial = useMemo(
     () =>
       new THREE.ShaderMaterial({
@@ -206,34 +187,10 @@ export function Weather({ frame }: { frame: React.RefObject<WeatherFrame> }) {
     []
   );
   const seaGeometry = useMemo(() => makeSea(), []);
-  const rainGeometry = useMemo(() => {
-    const count = 1100;
-    const positions = new Float32Array(count * 6);
-    const tails = new Float32Array(count * 2);
-    for (let index = 0; index < count; index += 1) {
-      const drop = [Math.random(), Math.random(), Math.random()];
-      positions.set([...drop, ...drop], index * 6);
-      tails[index * 2 + 1] = 1;
-    }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    geometry.setAttribute("tail", new THREE.BufferAttribute(tails, 1));
-    return geometry;
-  }, []);
-  const rainMaterial = useMemo(
-    () =>
-      new THREE.ShaderMaterial({
-        vertexShader: rainVertex,
-        fragmentShader: rainFragment,
-        transparent: true,
-        depthWrite: false,
-        uniforms: { time: { value: 0 }, eye: { value: new THREE.Vector3() }, wind: { value: new THREE.Vector2() } }
-      }),
-    []
-  );
 
-  useFrame(({ camera }) => {
+  useFrame(({ camera, gl }) => {
     const now = frame.current;
+    if (camera instanceof THREE.PerspectiveCamera) airUniforms.pixels.value = gl.domElement.height * 0.5 * camera.projectionMatrix.elements[5];
     airUniforms.time.value = now.time;
     airUniforms.clearing.value = now.clearing;
     airUniforms.flash.value = now.flash;
@@ -243,12 +200,6 @@ export function Weather({ frame }: { frame: React.RefObject<WeatherFrame> }) {
       sea.current.rotation.set(now.tiltX, 0, now.tiltZ);
       seaMaterial.uniforms.fogDensity.value = now.fogDensity;
     }
-    if (rain.current) {
-      rain.current.visible = now.raining;
-      rainMaterial.uniforms.time.value = now.time;
-      rainMaterial.uniforms.eye.value.copy(camera.position);
-      rainMaterial.uniforms.wind.value.set(5 + now.windX * 6, 7 + now.windZ * 6);
-    }
   });
 
   return (
@@ -257,7 +208,8 @@ export function Weather({ frame }: { frame: React.RefObject<WeatherFrame> }) {
         <Sky />
       </Suspense>
       <mesh ref={sea} geometry={seaGeometry} material={seaMaterial} frustumCulled={false} />
-      <lineSegments ref={rain} geometry={rainGeometry} material={rainMaterial} frustumCulled={false} />
+      <Rain />
+      <Spray frame={frame} />
     </>
   );
 }

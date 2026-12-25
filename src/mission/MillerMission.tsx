@@ -25,6 +25,7 @@ import {
 } from "./mission";
 import { Station } from "./Station";
 import { gargantuaWay, stormColour } from "./atmosphere";
+import { speedMeter } from "../ui/speed";
 import { Weather, type WeatherFrame } from "./Weather";
 
 export interface MissionView {
@@ -95,6 +96,7 @@ export function MillerMission({ input, audio, start, useMarker, onView, onCheckp
   const viewClock = useRef(0);
   const eyeHeight = useRef(0);
   const jolt = useRef(0);
+  const shelter = useRef(0);
   const reported = useRef(false);
   const weather = useRef<WeatherFrame>({
     time: 0,
@@ -102,9 +104,7 @@ export function MillerMission({ input, audio, start, useMarker, onView, onCheckp
     fogDensity: 0.004,
     clearing: 0,
     flash: 0,
-    raining: true,
-    windX: 0,
-    windZ: 0,
+    gust: 0,
     tiltX: 0,
     tiltZ: 0
   });
@@ -132,6 +132,7 @@ export function MillerMission({ input, audio, start, useMarker, onView, onCheckp
   }, [camera, scene]);
 
   useFrame((_, rawDt) => {
+    speedMeter.add(rawDt);
     const dt = Math.min(rawDt, 0.1);
     const now = state.current;
     const flying = now.phase === "approach" || now.phase === "landing" || now.phase === "liftoff";
@@ -181,14 +182,12 @@ export function MillerMission({ input, audio, start, useMarker, onView, onCheckp
     sky.time = time;
     sky.seaLevel = now.seaLevel;
     sky.fogDensity = now.phase === "liftoff" ? 0.0035 : flying ? 0.0042 : 0.011 - clearing * 0.004;
-    sky.raining = !indoors;
     sky.clearing = clearing;
     // Lightning, deep in the cloud: two quick beats now and then, gone once the sky opens.
     const beat = (time * 0.137) % 1;
     const strike = Math.max(0, 1 - beat * 60) + Math.max(0, 1 - Math.abs(beat - 0.028) * 90) * 0.7;
     sky.flash = strike * (1 - clearing) * (0.35 + 0.65 * motion);
-    sky.windX = now.gust.strength;
-    sky.windZ = now.gust.strength;
+    sky.gust = now.gust.strength;
     sky.tiltX = onFoot ? pitch : 0;
     sky.tiltZ = onFoot ? roll : 0;
     if (scene.fog instanceof THREE.FogExp2) scene.fog.density = sky.fogDensity;
@@ -253,7 +252,10 @@ export function MillerMission({ input, audio, start, useMarker, onView, onCheckp
       beaconGlow.current.scale.setScalar(0.09 * pulse);
     }
     if (holeLight.current) holeLight.current.intensity = clearing * 2.6;
-    if (skyLight.current) skyLight.current.intensity = 0.9 + sky.flash * 3;
+    if (skyLight.current) {
+      shelter.current += ((indoors ? 1 : 0) - shelter.current) * (1 - Math.exp(-dt * 3));
+      skyLight.current.intensity = 0.9 - shelter.current * 0.55 + sky.flash * 3 * (1 - shelter.current * 0.8);
+    }
 
     const thrust = flying ? Math.min(1, now.ship.speed / 90) : 0;
     const height = Math.min(1, Math.max(0, (now.character.y - 3) / 11));

@@ -13,6 +13,8 @@ export const airUniforms = {
   /** 0 in full storm, 1 when the clouds have parted. */
   clearing: { value: 0 },
   flash: { value: 0 },
+  /** How many pixels something one metre tall covers at a distance of one metre. */
+  pixels: { value: 700 },
   air: { value: stormColour },
   holeWay: { value: gargantuaWay }
 };

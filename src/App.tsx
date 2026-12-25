@@ -12,6 +12,7 @@ import { earthTime, watchTime } from "./mission/time";
 import { loadSettings, pixelRatio, saveSettings, type Settings } from "./settings/settings";
 import { Menu, type MenuRow } from "./ui/Menu";
 import { SettingsPanel } from "./ui/SettingsPanel";
+import { speedMeter } from "./ui/speed";
 import titleArt from "./ui/title.jpg";
 
 type Screen = "title" | "journey" | "mission" | "ending";
@@ -45,7 +46,10 @@ export default function App() {
   const paused = menu !== "none";
   // Resizing the picture while the game is paused would leave it black, so quality waits for the game to run.
   const quality = useRef(settings.quality);
-  if (!paused) quality.current = settings.quality;
+  if (!paused && quality.current !== settings.quality) {
+    quality.current = settings.quality;
+    speedMeter.clear();
+  }
 
   useEffect(() => {
     input.settings = settings;

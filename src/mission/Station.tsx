@@ -1,9 +1,11 @@
 import { useFrame } from "@react-three/fiber";
 import { memo, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { hall, platformTop, spots } from "./level";
+import { platformTop } from "./level";
 import { doorOpen, type MissionState } from "./mission";
-import { buildBridgeMiddle, buildDish, buildDoor, buildStation, type Part } from "./stationParts";
+import { Interior } from "./Interior";
+import type { Part } from "./pile";
+import { buildBridgeMiddle, buildDish, buildDoor, buildStation } from "./stationParts";
 import { wornMetal } from "./wornMetal";
 
 const lampColour = "#ff9a3c";
@@ -11,8 +13,8 @@ const lampColour = "#ff9a3c";
 /** One set of materials for the whole station. */
 function makeMaterials(): Record<Part, THREE.Material> {
   return {
-    hull: wornMetal({ paint: "#55686b", rust: 0.46, plates: [2.4, 1.6], wet: 0.7 }),
-    room: wornMetal({ paint: "#b9b5a6", rust: 0.27, plates: [2, 1.33], wet: 0.5 }),
+    hull: wornMetal({ paint: "#55686b", rust: 0.36, plates: [2.4, 1.6], wet: 0.7 }),
+    room: wornMetal({ paint: "#b9b5a6", rust: 0.23, plates: [2, 1.33], wet: 0.5 }),
     deck: wornMetal({ paint: "#4a5459", rust: 0.4, plates: [2.6, 2.6], grip: true, wet: 0.85, metalness: 0.4 }),
     machine: wornMetal({ paint: "#6d7f6a", rust: 0.4, wet: 0.4 }),
     door: wornMetal({ paint: "#c2571d", rust: 0.38, wet: 0.5 }),
@@ -22,7 +24,13 @@ function makeMaterials(): Record<Part, THREE.Material> {
     dark: new THREE.MeshStandardMaterial({ color: "#15181a", roughness: 0.75 }),
     stripe: wornMetal({ paint: "#d69a24", rust: 0.45, wet: 0.6 }),
     glass: new THREE.MeshStandardMaterial({ color: "#1a120a", emissive: "#ff9b45", emissiveIntensity: 0, roughness: 0.15 }),
-    screen: new THREE.MeshStandardMaterial({ color: "#061012", emissive: "#58d6b4", emissiveIntensity: 0, roughness: 0.2 })
+    screen: new THREE.MeshStandardMaterial({ color: "#061012", emissive: "#58d6b4", emissiveIntensity: 0, roughness: 0.2 }),
+    tube: new THREE.MeshStandardMaterial({ color: "#8d8878", emissive: "#ffe2b4", emissiveIntensity: 0, roughness: 0.4 }),
+    fitting: wornMetal({ paint: "#8f9a88", rust: 0.12, wet: 0.35, metalness: 0.1 }),
+    cloth: new THREE.MeshStandardMaterial({ color: "#5d5a4c", roughness: 0.95 }),
+    blanket: new THREE.MeshStandardMaterial({ color: "#5a3327", roughness: 1, side: THREE.DoubleSide }),
+    paper: new THREE.MeshStandardMaterial({ color: "#cfc7b2", roughness: 0.85 }),
+    rust: new THREE.MeshStandardMaterial({ color: "#3a1d0c", roughness: 0.15 })
   };
 }
 
@@ -76,7 +84,7 @@ function Sign({ text, position, turn, width = 2.4 }: { text: string[]; position:
   return (
     <mesh position={position} rotation={[0, turn, 0]}>
       <planeGeometry args={[width, width / 2]} />
-      <meshBasicMaterial map={texture} toneMapped={false} />
+      <meshStandardMaterial map={texture} emissiveMap={texture} emissive="#ffffff" emissiveIntensity={0.28} roughness={0.45} />
     </mesh>
   );
 }
@@ -138,17 +146,19 @@ const signs = {
   stationClock: ["SINCE LAST CREW, HERE", "26 MINUTES"],
   earthClock: ["SINCE LAST CREW, EARTH", "4 Y 4 M"],
   hall: ["DOWN", "PUMP HALL"],
-  letters: ["UNSENT", "412 LETTERS"]
+  letters: ["TO EARTH", "OUTGOING POST"]
 };
 
-/** Lamps that are lit from the start, and lamps that need the breaker. */
-const lamps: { position: [number, number, number]; always: boolean; reach: number }[] = [
+const working = "#ffd9a6";
+
+/** Lamps that are lit from the start, and lamps that need the breaker. Strip lights have no bulb or halo of their own. */
+const lamps: { position: [number, number, number]; always: boolean; reach: number; strip?: boolean }[] = [
   { position: [-26.6, 3, -2.2], always: true, reach: 26 },
   { position: [-8.4, 3, 1.9], always: true, reach: 18 },
   { position: [-6.6, 1.8, -9.2], always: true, reach: 14 },
   { position: [-2, -2.4, 8.6], always: true, reach: 15 },
-  { position: [6, -1, -8.6], always: false, reach: 22 },
-  { position: [2, 3.6, 0], always: false, reach: 16 },
+  { position: [4.6, -1.3, 0], always: false, reach: 24, strip: true },
+  { position: [1.5, 3.3, 0], always: false, reach: 15, strip: true },
   { position: [8.8, 6.4, 2], always: false, reach: 14 },
   { position: [-1, 16.4, 1.7], always: false, reach: 14 }
 ];
@@ -156,12 +166,11 @@ const lamps: { position: [number, number, number]; always: boolean; reach: numbe
 export const Station = memo(function Station({ state }: { state: React.RefObject<MissionState> }) {
   const door = useRef<THREE.Group>(null);
   const middle = useRef<THREE.Group>(null);
-  const water = useRef<THREE.Mesh>(null);
   const dish = useRef<THREE.Group>(null);
   const lampLights = useRef<THREE.Group>(null);
-  const pumpLamps = useRef<THREE.Group>(null);
   const clampPin = useRef<THREE.Mesh>(null);
   const fall = useRef(0);
+  const sincePower = useRef(state.current.breakerOn ? 9 : 0);
   const materials = useMemo(makeMaterials, []);
   const halo = useMemo(makeHalo, []);
   const built = useMemo(() => ({ station: buildStation(), middle: buildBridgeMiddle(), door: buildDoor(), dish: buildDish() }), []);
@@ -186,24 +195,28 @@ export const Station = memo(function Station({ state }: { state: React.RefObject
       middle.current.rotation.z = fall.current * 0.35;
       middle.current.visible = fall.current < 3;
     }
-    if (water.current) water.current.position.y = now.flood;
     if (dish.current) dish.current.rotation.y = (1 - now.dish) * 1.9;
     // The windows and screens come on with the breaker.
     const power = now.breakerOn ? 1 : 0;
     const settle = 1 - Math.exp(-dt * 3);
+    // Strip lights stutter before they catch.
+    sincePower.current = now.breakerOn ? sincePower.current + dt : 0;
+    const catching = sincePower.current < 1.3 && Math.sin(sincePower.current * 47) + Math.sin(sincePower.current * 31) < 0.4;
+    const strip = now.breakerOn && !catching ? 1 : 0;
+    if (materials.tube instanceof THREE.MeshStandardMaterial) materials.tube.emissiveIntensity = strip * 2.6;
     [materials.glass, materials.screen].forEach((material, index) => {
       if (!(material instanceof THREE.MeshStandardMaterial)) return;
       material.emissiveIntensity += (power * (index ? 1.6 : 1.1) - material.emissiveIntensity) * settle;
     });
     lampLights.current?.children.forEach((child, index) => {
-      const lit = lamps[index].always || now.breakerOn;
+      const lamp = lamps[index];
+      const lit = lamp.always || (lamp.strip ? strip > 0 : now.breakerOn);
       const sinking = now.phase === "escape" && Math.sin(now.elapsed * 23 + index * 4) > 0.86;
-      child.visible = lit && !sinking;
-    });
-    pumpLamps.current?.children.forEach((child, index) => {
-      if (!(child instanceof THREE.Mesh) || !(child.material instanceof THREE.MeshBasicMaterial)) return;
-      const running = now.pumpsStarted > ["pumpB", "pumpC", "pumpA"].indexOf(["pumpA", "pumpB", "pumpC"][index]);
-      child.material.color.set(running ? "#6dff9a" : now.breakerOn ? lampColour : "#5a1d14");
+      // Dim the light instead of removing it: a new number of lights would make every material compile again.
+      child.children.forEach((piece) => {
+        if (piece instanceof THREE.PointLight) piece.intensity = lit && !sinking ? lamp.reach * (lamp.strip ? 3.4 : 3.2) : 0;
+        else piece.visible = lit && !sinking && !lamp.strip;
+      });
     });
     if (clampPin.current) clampPin.current.rotation.z = now.checkpoint === "approach" ? 0.9 : 0;
   });
@@ -222,29 +235,14 @@ export const Station = memo(function Station({ state }: { state: React.RefObject
       <Rungs x={7.5} z={0} from={0} to={4.3} across={0.9} />
       <Rungs x={1.06} z={0} from={4.3} to={platformTop} across={0.8} />
 
-      <mesh ref={water} position={[(hall.x0 + hall.x1) / 2, -4.7, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[hall.x1 - hall.x0, hall.z1 - hall.z0]} />
-        <meshStandardMaterial color="#0d2a30" transparent opacity={0.82} roughness={0.12} metalness={0.2} side={THREE.DoubleSide} />
-      </mesh>
-
-      <group ref={pumpLamps}>
-        {[spots.pumpA, spots.pumpB, spots.pumpC].map((spot, index) => {
-          const [x, z] = [[2, -6], [11, -4], [8, 5]][index];
-          return (
-            <mesh key={spot.id} position={[x, -4.2, z]}>
-              <sphereGeometry args={[0.2, 16, 12]} />
-              <meshBasicMaterial color="#5a1d14" toneMapped={false} />
-            </mesh>
-          );
-        })}
-      </group>
-      <Sign text={signs.a} position={[2, -3.2, -8.95]} turn={0} width={2} />
-      <Sign text={signs.b} position={[13.95, -3.2, -4]} turn={-Math.PI / 2} width={2} />
-      <Sign text={signs.c} position={[8, -3.2, 8.95]} turn={Math.PI} width={2} />
-      <Sign text={signs.order} position={[0.6, -3.6, 8.95]} turn={Math.PI} width={3} />
+      <Interior state={state} steel={materials.machine} />
+      <Sign text={signs.a} position={[3.6, -2.6, -8.8]} turn={0} width={2} />
+      <Sign text={signs.b} position={[13.84, -2.6, -5.7]} turn={-Math.PI / 2} width={2} />
+      <Sign text={signs.c} position={[9.7, -2.6, 8.8]} turn={Math.PI} width={2} />
+      <Sign text={signs.order} position={[0.6, -3.6, 8.8]} turn={Math.PI} width={3} />
       <Sign text={signs.stationClock} position={[0.6, 2.3, -5.95]} turn={0} />
       <Sign text={signs.earthClock} position={[3.4, 2.3, -5.95]} turn={0} />
-      <Sign text={signs.letters} position={[-1, 2.1, 5.95]} turn={Math.PI} />
+      <Sign text={signs.letters} position={[-1, 2.42, 5.95]} turn={Math.PI} width={1.9} />
       <Sign text={signs.hall} position={[-6.6, 1.6, -8.85]} turn={0} width={1.8} />
 
       <mesh ref={clampPin} position={[-28, 0.45, 5]}>
@@ -268,7 +266,7 @@ export const Station = memo(function Station({ state }: { state: React.RefObject
       <group ref={lampLights}>
         {lamps.map((lamp) => (
           <group key={lamp.position.join()} position={lamp.position}>
-            <pointLight color={lampColour} intensity={lamp.reach * 3.2} distance={lamp.reach} decay={1.7} />
+            <pointLight color={lamp.strip ? working : lampColour} intensity={lamp.reach * 3.2} distance={lamp.reach} decay={1.7} />
             <mesh>
               <sphereGeometry args={[0.1, 12, 10]} />
               <meshBasicMaterial color="#ffe0b8" toneMapped={false} />

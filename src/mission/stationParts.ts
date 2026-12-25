@@ -1,45 +1,7 @@
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { controlRoom, platformTop, solids, type Box } from "./level";
-
-export type Part = "hull" | "room" | "deck" | "machine" | "door" | "step" | "rail" | "steel" | "dark" | "stripe" | "glass" | "screen";
-
-type Vec = readonly [number, number, number];
-
-/** Collects simple shapes and joins them, so the whole station draws in a handful of calls. */
-class Pile {
-  private parts = new Map<Part, THREE.BufferGeometry[]>();
-
-  add(part: Part, geometry: THREE.BufferGeometry) {
-    const plain = geometry.index ? geometry.toNonIndexed() : geometry;
-    plain.deleteAttribute("uv");
-    this.parts.set(part, [...(this.parts.get(part) ?? []), plain]);
-  }
-
-  box(part: Part, min: Vec, max: Vec) {
-    const geometry = new THREE.BoxGeometry(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
-    this.add(part, geometry.translate((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2));
-  }
-
-  /** A round bar between two points. */
-  bar(part: Part, from: Vec, to: Vec, radius: number, sides = 8) {
-    const start = new THREE.Vector3(...from);
-    const along = new THREE.Vector3(...to).sub(start);
-    const geometry = new THREE.CylinderGeometry(radius, radius, along.length(), sides);
-    geometry.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.clone().normalize()));
-    start.addScaledVector(along, 0.5);
-    this.add(part, geometry.translate(start.x, start.y, start.z));
-  }
-
-  path(part: Part, points: Vec[], radius: number, sides = 8) {
-    points.slice(1).forEach((point, index) => this.bar(part, points[index], point, radius, sides));
-    points.slice(1, -1).forEach((point) => this.add(part, new THREE.SphereGeometry(radius * 1.12, sides, 6).translate(...point)));
-  }
-
-  join() {
-    return [...this.parts].map(([part, list]) => ({ part, geometry: mergeGeometries(list)! }));
-  }
-}
+import { controlRoom, hallFloor, platformTop, solids, type Box } from "./level";
+import { Pile, type Part, type Vec } from "./pile";
+import { controlRoomFittings, pumpHall } from "./rooms";
 
 function rail(pile: Pile, solid: Box) {
   const [x0, y0, z0] = solid.min;
@@ -60,10 +22,14 @@ function rail(pile: Pile, solid: Box) {
   pile.box("rail", alongX ? [x0, y0, (z0 + z1) / 2 - thick] : [(x0 + x1) / 2 - thick, y0, z0], alongX ? [x1, y0 + 0.11, (z0 + z1) / 2 + thick] : [(x0 + x1) / 2 + thick, y0 + 0.11, z1]);
 }
 
+/** Solids whose looks are more than a box. */
+const drawnElsewhere = new Set(["mast", "log-console", "letters-console", "breaker-body", "pumpA-body", "pumpB-body", "pumpC-body"]);
+
 function drawSolids(pile: Pile, list: Box[]) {
   list.forEach((solid) => {
-    if (solid.look === "unseen" || solid.id === "mast") return;
+    if (solid.look === "unseen" || drawnElsewhere.has(solid.id)) return;
     if (solid.look === "rail") rail(pile, solid);
+    else if (solid.look === "step") pile.box("step", [solid.min[0], solid.max[1] - 0.06, solid.min[2] - 0.03], solid.max);
     else pile.box(solid.id.startsWith("room-wall") ? "room" : solid.look, solid.min, solid.max);
   });
 }
@@ -204,39 +170,19 @@ function mast(pile: Pile) {
   pile.bar("steel", [0.8, platformTop, -1.8], [0.8, platformTop + 3.2, -1.8], 0.02, 5);
 }
 
-function pumpHall(pile: Pile) {
-  const pump = (x: number, z: number) => {
-    pile.add("machine", new THREE.CylinderGeometry(0.62, 0.7, 0.5, 24).translate(x, -4.15, z));
-    pile.add("steel", new THREE.TorusGeometry(0.66, 0.05, 6, 24).rotateX(Math.PI / 2).translate(x, -4.38, z));
-    pile.path("steel", [[x + 0.55, -5, z], [x + 1.15, -5, z], [x + 1.15, -0.9, z]], 0.13, 12);
-    [-0.7, 0.7].forEach((dz) => pile.box("steel", [x - 0.85, -6, z + dz - 0.1], [x + 0.85, -5.85, z + dz + 0.1]));
-  };
-  pump(2, -6);
-  pump(11, -4);
-  pump(8, 5);
-  pile.path("steel", [[-7.6, -0.95, 7.4], [13.6, -0.95, 7.4]], 0.16, 12);
-  pile.path("steel", [[-5, -1.1, -7.6], [13.6, -1.1, -7.6]], 0.13, 12);
-  pile.path("door", [[-4.6, -0.8, 8.2], [13.6, -0.8, 8.2]], 0.08, 10);
-  for (let x = -6; x <= 13; x += 2.7) {
-    pile.box("steel", [x - 0.09, -0.62, -9], [x + 0.09, -0.3, 9]);
-    [-8.92, 8.92].forEach((z) => pile.box("steel", [x - 0.12, -6, z - 0.08], [x + 0.12, -0.3, z + 0.08]));
-  }
-  // Breaker panel: a row of switches and the big lever.
-  for (let index = 0; index < 5; index += 1) pile.box("dark", [-2.5 + index * 0.2, -4, 8.64], [-2.38 + index * 0.2, -3.8, 8.7]);
-  pile.bar("door", [-1.65, -4.7, 8.66], [-1.65, -4.25, 8.45], 0.03);
-}
-
-function consoles(pile: Pile) {
-  // Sloped desks with screens, against the north and south walls.
-  pile.box("screen", [1.15, 1.02, -5.86], [1.95, 1.5, -5.8]);
-  pile.box("dark", [1.1, 1, -5.95], [2.0, 1.56, -5.86]);
-  pile.box("screen", [2.1, 1.02, -5.86], [2.85, 1.4, -5.8]);
-  pile.box("dark", [2.05, 1, -5.95], [2.9, 1.46, -5.86]);
-  pile.box("dark", [1.3, 1, -5.6], [2.5, 1.03, -5.3]);
-  pile.box("screen", [-1.6, 1.02, 5.8], [-0.4, 1.6, 5.86]);
-  pile.box("dark", [-1.66, 1, 5.86], [-0.34, 1.66, 5.95]);
-  // The cup the last crew left behind.
-  pile.add("rail", new THREE.CylinderGeometry(0.045, 0.038, 0.1, 14).translate(2.75, 1.05, -5.35));
+/** Open treads between two stringers, with a handrail. */
+function stairs(pile: Pile) {
+  const top = { y: -0.1, z: -1.8 };
+  const foot = { y: hallFloor, z: -6.4 };
+  [-7.6, -5.6].forEach((x) => {
+    pile.bar("steel", [x, top.y - 0.2, top.z], [x, foot.y, foot.z], 0.1, 4);
+    pile.bar("rail", [x, top.y + 0.95, top.z], [x, foot.y + 0.95, foot.z + 0.1], 0.03);
+    for (let index = 0; index <= 4; index += 1) {
+      const y = top.y + (foot.y - top.y) * (index / 4);
+      const z = top.z + (foot.z - top.z) * (index / 4);
+      pile.bar("rail", [x, y - 0.1, z], [x, y + 0.95, z], 0.024);
+    }
+  });
 }
 
 function markings(pile: Pile) {
@@ -260,17 +206,19 @@ export function buildStation() {
   room(pile);
   mast(pile);
   pumpHall(pile);
-  consoles(pile);
+  controlRoomFittings(pile);
+  stairs(pile);
   markings(pile);
   lampPost(pile, -26.6, -2.7, 3, 0, 0.5);
   lampHead(pile, [-26.6, 3, -2.2]);
   lampPost(pile, -7.7, 2.2, 3, -0.7, -0.3);
   lampHead(pile, [-8.4, 3, 1.9]);
-  lampPost(pile, 0.8, 1.7, platformTop + 2.5, -1.8, 0);
+  pile.bar("steel", [0.8, platformTop, 1.7], [0.8, 16.85, 1.7], 0.05);
+  pile.bar("steel", [0.8, 16.8, 1.7], [-1, 16.8, 1.7], 0.04);
+  pile.bar("steel", [-1, 16.8, 1.7], [-1, 16.6, 1.7], 0.03);
   lampHead(pile, [-1, 16.4, 1.7]);
-  ([[-6.6, 1.8, -9.2], [-2, -2.4, 8.6], [6, -1, -8.6], [2, 3.6, 0], [8.8, 6.4, 2]] as Vec[]).forEach((place) => lampHead(pile, place));
+  ([[-6.6, 1.8, -9.2], [-2, -2.4, 8.6], [8.8, 6.4, 2]] as Vec[]).forEach((place) => lampHead(pile, place));
   pile.bar("steel", [8.8, 4.3, 2], [8.8, 6.6, 2], 0.045);
-  pile.bar("steel", [2, 3.8, 0], [2, 4, 0], 0.03);
   return pile.join();
 }
 
