@@ -1,54 +1,38 @@
 import { useFrame } from "@react-three/fiber";
-import { memo, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { hall, hallFloor, platformTop, solids, spots, type Box } from "./level";
+import { hall, platformTop, spots } from "./level";
 import { doorOpen, type MissionState } from "./mission";
-
-const colours: Record<Exclude<Box["look"], "unseen" | "rail">, string> = {
-  hull: "#7c868c",
-  deck: "#626b70",
-  machine: "#8c8574",
-  door: "#a3622d",
-  step: "#6c757a"
-};
+import { buildBridgeMiddle, buildDish, buildDoor, buildStation, type Part } from "./stationParts";
+import { wornMetal } from "./wornMetal";
 
 const lampColour = "#ff9a3c";
 
-function Solid({ solid }: { solid: Box }) {
-  const size = solid.max.map((value, index) => value - solid.min[index]) as [number, number, number];
-  const centre = solid.max.map((value, index) => (value + solid.min[index]) / 2) as [number, number, number];
-  if (solid.look === "unseen") return null;
-  if (solid.look !== "rail") {
-    return (
-      <mesh position={centre} receiveShadow castShadow>
-        <boxGeometry args={size} />
-        <meshStandardMaterial color={colours[solid.look]} roughness={0.85} metalness={0.1} />
-      </mesh>
-    );
-  }
-  // Rails collide as a solid wall but are drawn as bars and posts.
-  const alongX = size[0] > size[2];
-  const length = alongX ? size[0] : size[2];
-  const bar: [number, number, number] = alongX ? [length, 0.06, 0.06] : [0.06, 0.06, length];
-  const posts = Math.max(2, Math.round(length / 2.4) + 1);
+/** One set of materials for the whole station. */
+function makeMaterials(): Record<Part, THREE.Material> {
+  return {
+    hull: wornMetal({ paint: "#55686b", rust: 0.46, plates: [2.4, 1.6], wet: 0.7 }),
+    room: wornMetal({ paint: "#b9b5a6", rust: 0.27, plates: [2, 1.33], wet: 0.5 }),
+    deck: wornMetal({ paint: "#4a5459", rust: 0.4, plates: [2.6, 2.6], grip: true, wet: 0.85, metalness: 0.4 }),
+    machine: wornMetal({ paint: "#6d7f6a", rust: 0.4, wet: 0.4 }),
+    door: wornMetal({ paint: "#c2571d", rust: 0.38, wet: 0.5 }),
+    step: wornMetal({ paint: "#59636a", rust: 0.45, grip: true, wet: 0.7, metalness: 0.4 }),
+    rail: wornMetal({ paint: "#c98f2a", rust: 0.4, wet: 0.5 }),
+    steel: wornMetal({ paint: "#50585a", rust: 0.5, wet: 0.6, metalness: 0.55 }),
+    dark: new THREE.MeshStandardMaterial({ color: "#15181a", roughness: 0.75 }),
+    stripe: wornMetal({ paint: "#d69a24", rust: 0.45, wet: 0.6 }),
+    glass: new THREE.MeshStandardMaterial({ color: "#1a120a", emissive: "#ff9b45", emissiveIntensity: 0, roughness: 0.15 }),
+    screen: new THREE.MeshStandardMaterial({ color: "#061012", emissive: "#58d6b4", emissiveIntensity: 0, roughness: 0.2 })
+  };
+}
+
+function Built({ pieces, materials }: { pieces: { part: Part; geometry: THREE.BufferGeometry }[]; materials: Record<Part, THREE.Material> }) {
   return (
-    <group position={[centre[0], solid.min[1], centre[2]]}>
-      {[1.05, 0.55].map((height) => (
-        <mesh key={height} position={[0, height, 0]}>
-          <boxGeometry args={bar} />
-          <meshStandardMaterial color="#c0a060" roughness={0.7} />
-        </mesh>
+    <>
+      {pieces.map(({ part, geometry }) => (
+        <mesh key={part} geometry={geometry} material={materials[part]} castShadow={part !== "glass"} receiveShadow />
       ))}
-      {Array.from({ length: posts }, (_, index) => {
-        const offset = (index / (posts - 1) - 0.5) * (length - 0.08);
-        return (
-          <mesh key={index} position={[alongX ? offset : 0, 0.53, alongX ? 0 : offset]}>
-            <boxGeometry args={[0.07, 1.06, 0.07]} />
-            <meshStandardMaterial color="#c0a060" roughness={0.7} />
-          </mesh>
-        );
-      })}
-    </group>
+    </>
   );
 }
 
@@ -58,8 +42,8 @@ function Rungs({ x, z, from, to, across }: { x: number; z: number; from: number;
     <group>
       {Array.from({ length: count }, (_, index) => (
         <mesh key={index} position={[x, from + 0.3 + index * 0.35, z]}>
-          <boxGeometry args={[0.06, 0.05, across]} />
-          <meshStandardMaterial color="#ffb65c" emissive="#5a3000" roughness={0.6} />
+          <boxGeometry args={[0.05, 0.05, across]} />
+          <meshStandardMaterial color="#d8982f" emissive="#3a1c00" roughness={0.5} />
         </mesh>
       ))}
     </group>
@@ -97,6 +81,55 @@ function Sign({ text, position, turn, width = 2.4 }: { text: string[]; position:
   );
 }
 
+/** Light scattered by the rain around a lamp. */
+function makeHalo() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  const context = canvas.getContext("2d")!;
+  const gradient = context.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gradient.addColorStop(0, "rgba(255,255,255,1)");
+  gradient.addColorStop(0.12, "rgba(255,255,255,0.45)");
+  gradient.addColorStop(0.4, "rgba(255,255,255,0.12)");
+  gradient.addColorStop(1, "rgba(255,255,255,0)");
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(canvas);
+}
+
+/** The station's number and landing ring, painted on the pad and scuffed by years of landings. */
+function PadMarking() {
+  const texture = useMemo(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1024;
+    const context = canvas.getContext("2d")!;
+    context.strokeStyle = context.fillStyle = "#d9d2bf";
+    context.lineWidth = 26;
+    context.beginPath();
+    context.arc(512, 512, 455, 0, Math.PI * 2);
+    context.stroke();
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.font = '800 560px "Archivo Variable", Arial, sans-serif';
+    context.fillText("4", 512, 540);
+    context.globalCompositeOperation = "destination-out";
+    for (let index = 0; index < 2600; index += 1) {
+      context.globalAlpha = Math.random() * 0.8;
+      const size = Math.random() ** 3 * 26 + 1;
+      context.fillRect(Math.random() * 1024, Math.random() * 1024, size * (1 + Math.random() * 5), size * 0.5);
+    }
+    const result = new THREE.CanvasTexture(canvas);
+    result.colorSpace = THREE.SRGBColorSpace;
+    result.anisotropy = 8;
+    return result;
+  }, []);
+  return (
+    <mesh position={[-34.4, 0.008, 0]} rotation={[-Math.PI / 2, 0, -Math.PI / 2]} receiveShadow>
+      <planeGeometry args={[14.4, 14.4]} />
+      <meshStandardMaterial map={texture} transparent opacity={0.72} roughness={0.55} polygonOffset polygonOffsetFactor={-2} depthWrite={false} />
+    </mesh>
+  );
+}
+
 const signs = {
   order: ["PUMP START ORDER", "B   C   A"],
   a: ["A"],
@@ -129,6 +162,16 @@ export const Station = memo(function Station({ state }: { state: React.RefObject
   const pumpLamps = useRef<THREE.Group>(null);
   const clampPin = useRef<THREE.Mesh>(null);
   const fall = useRef(0);
+  const materials = useMemo(makeMaterials, []);
+  const halo = useMemo(makeHalo, []);
+  const built = useMemo(() => ({ station: buildStation(), middle: buildBridgeMiddle(), door: buildDoor(), dish: buildDish() }), []);
+  useEffect(
+    () => () => {
+      Object.values(materials).forEach((material) => material.dispose());
+      Object.values(built).forEach((pieces) => pieces.forEach(({ geometry }) => geometry.dispose()));
+    },
+    [materials, built]
+  );
 
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 0.05);
@@ -145,6 +188,13 @@ export const Station = memo(function Station({ state }: { state: React.RefObject
     }
     if (water.current) water.current.position.y = now.flood;
     if (dish.current) dish.current.rotation.y = (1 - now.dish) * 1.9;
+    // The windows and screens come on with the breaker.
+    const power = now.breakerOn ? 1 : 0;
+    const settle = 1 - Math.exp(-dt * 3);
+    [materials.glass, materials.screen].forEach((material, index) => {
+      if (!(material instanceof THREE.MeshStandardMaterial)) return;
+      material.emissiveIntensity += (power * (index ? 1.6 : 1.1) - material.emissiveIntensity) * settle;
+    });
     lampLights.current?.children.forEach((child, index) => {
       const lit = lamps[index].always || now.breakerOn;
       const sinking = now.phase === "escape" && Math.sin(now.elapsed * 23 + index * 4) > 0.86;
@@ -158,34 +208,16 @@ export const Station = memo(function Station({ state }: { state: React.RefObject
     if (clampPin.current) clampPin.current.rotation.z = now.checkpoint === "approach" ? 0.9 : 0;
   });
 
-  const fixed = solids.filter((solid) => solid.id !== "room-door" && !solid.id.startsWith("bridge-middle"));
-  const span = solids.filter((solid) => solid.id.startsWith("bridge-middle"));
-  const doorBox = solids.filter((solid) => solid.id === "room-door");
-
   return (
     <group>
-      {fixed.map((solid) => (
-        <Solid key={solid.id} solid={solid} />
-      ))}
+      <Built pieces={built.station} materials={materials} />
       <group ref={middle}>
-        {span.map((solid) => (
-          <Solid key={solid.id} solid={solid} />
-        ))}
+        <Built pieces={built.middle} materials={materials} />
       </group>
       <group ref={door}>
-        {doorBox.map((solid) => (
-          <Solid key={solid.id} solid={solid} />
-        ))}
+        <Built pieces={built.door} materials={materials} />
       </group>
-
-      {[-39, -29].map((x) =>
-        [-6, 6].map((z) => (
-          <mesh key={`${x}${z}`} position={[x, -3.5, z]}>
-            <cylinderGeometry args={[0.9, 0.9, 6, 12]} />
-            <meshStandardMaterial color="#4b5358" roughness={0.9} />
-          </mesh>
-        ))
-      )}
+      <PadMarking />
 
       <Rungs x={7.5} z={0} from={0} to={4.3} across={0.9} />
       <Rungs x={1.06} z={0} from={4.3} to={platformTop} across={0.8} />
@@ -225,14 +257,12 @@ export const Station = memo(function Station({ state }: { state: React.RefObject
           <boxGeometry args={[0.12, 0.12, 1.1]} />
           <meshStandardMaterial color="#ffb65c" emissive="#5a3000" />
         </mesh>
-        <mesh position={[-0.9, 1.5, 0]}>
-          <cylinderGeometry args={[0.12, 0.16, 3, 12]} />
-          <meshStandardMaterial color="#7c868c" />
+        <mesh position={[-0.9, 1.9, 0]} material={materials.steel} castShadow>
+          <cylinderGeometry args={[0.13, 0.2, 3.8, 16]} />
         </mesh>
-        <mesh position={[-2.2, 4.4, 0]} rotation={[0, 0, Math.PI / 2 + 0.35]}>
-          <sphereGeometry args={[3, 32, 12, 0, Math.PI * 2, 0, 0.95]} />
-          <meshStandardMaterial color="#a9b2b6" side={THREE.DoubleSide} roughness={0.6} />
-        </mesh>
+        <group position={[-1.5, 4.2, 0]} rotation={[0, 0, -0.35]}>
+          <Built pieces={built.dish} materials={materials} />
+        </group>
       </group>
 
       <group ref={lampLights}>
@@ -240,17 +270,15 @@ export const Station = memo(function Station({ state }: { state: React.RefObject
           <group key={lamp.position.join()} position={lamp.position}>
             <pointLight color={lampColour} intensity={lamp.reach * 3.2} distance={lamp.reach} decay={1.7} />
             <mesh>
-              <sphereGeometry args={[0.16, 12, 10]} />
-              <meshBasicMaterial color="#ffd09a" toneMapped={false} />
+              <sphereGeometry args={[0.1, 12, 10]} />
+              <meshBasicMaterial color="#ffe0b8" toneMapped={false} />
             </mesh>
+            <sprite scale={lamp.reach * 0.13}>
+              <spriteMaterial map={halo} color="#ff9440" transparent opacity={0.5} depthWrite={false} blending={THREE.AdditiveBlending} />
+            </sprite>
           </group>
         ))}
       </group>
-
-      <mesh position={[(hall.x0 + hall.x1) / 2, hallFloor - 1, 0]}>
-        <boxGeometry args={[hall.x1 - hall.x0 + 0.6, 1.4, hall.z1 - hall.z0 + 0.6]} />
-        <meshStandardMaterial color="#3d4448" />
-      </mesh>
     </group>
   );
 });

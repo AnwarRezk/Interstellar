@@ -188,7 +188,7 @@ export default function App() {
       {playing ? (
         <div className="stage" ref={stage}>
           <Canvas
-            shadows={screen === "journey"}
+            shadows={quality.current !== "low"}
             frameloop={paused ? "never" : "always"}
             dpr={Math.min(pixelRatio[quality.current], window.devicePixelRatio * (quality.current === "low" ? 0.75 : 1))}
             camera={{ position: [0, 18, 48], fov: 68, near: 0.1, far: 24000 }}

@@ -24,7 +24,8 @@ import {
   type Phase
 } from "./mission";
 import { Station } from "./Station";
-import { stormColour, Weather, type WeatherFrame } from "./Weather";
+import { gargantuaWay, stormColour } from "./atmosphere";
+import { Weather, type WeatherFrame } from "./Weather";
 
 export interface MissionView {
   phase: Phase;
@@ -88,7 +89,8 @@ export function MillerMission({ input, audio, start, useMarker, onView, onCheckp
   const ship = useRef<THREE.Group>(null);
   const marker = useRef<THREE.Sprite>(null);
   const beaconGlow = useRef<THREE.Sprite>(null);
-  const gargantua = useRef<THREE.Group>(null);
+  const holeLight = useRef<THREE.DirectionalLight>(null);
+  const skyLight = useRef<THREE.HemisphereLight>(null);
   const [engines, setEngines] = useState({ speed: 0, boost: false });
   const viewClock = useRef(0);
   const eyeHeight = useRef(0);
@@ -98,6 +100,8 @@ export function MillerMission({ input, audio, start, useMarker, onView, onCheckp
     time: 0,
     seaLevel: -2,
     fogDensity: 0.004,
+    clearing: 0,
+    flash: 0,
     raining: true,
     windX: 0,
     windZ: 0,
@@ -178,6 +182,11 @@ export function MillerMission({ input, audio, start, useMarker, onView, onCheckp
     sky.seaLevel = now.seaLevel;
     sky.fogDensity = now.phase === "liftoff" ? 0.0035 : flying ? 0.0042 : 0.011 - clearing * 0.004;
     sky.raining = !indoors;
+    sky.clearing = clearing;
+    // Lightning, deep in the cloud: two quick beats now and then, gone once the sky opens.
+    const beat = (time * 0.137) % 1;
+    const strike = Math.max(0, 1 - beat * 60) + Math.max(0, 1 - Math.abs(beat - 0.028) * 90) * 0.7;
+    sky.flash = strike * (1 - clearing) * (0.35 + 0.65 * motion);
     sky.windX = now.gust.strength;
     sky.windZ = now.gust.strength;
     sky.tiltX = onFoot ? pitch : 0;
@@ -243,16 +252,8 @@ export function MillerMission({ input, audio, start, useMarker, onView, onCheckp
       const pulse = 0.6 + 0.4 * Math.max(0, Math.sin(time * 2.4));
       beaconGlow.current.scale.setScalar(0.09 * pulse);
     }
-    if (gargantua.current) {
-      gargantua.current.visible = clearing > 0.02;
-      gargantua.current.position.set(camera.position.x - 900, 430, camera.position.z - 260);
-      gargantua.current.lookAt(camera.position);
-      gargantua.current.children.forEach((child) => {
-        if (child instanceof THREE.Mesh && child.material instanceof THREE.MeshBasicMaterial) {
-          child.material.opacity = clearing * (child.userData.strength as number);
-        }
-      });
-    }
+    if (holeLight.current) holeLight.current.intensity = clearing * 2.6;
+    if (skyLight.current) skyLight.current.intensity = 0.9 + sky.flash * 3;
 
     const thrust = flying ? Math.min(1, now.ship.speed / 90) : 0;
     const height = Math.min(1, Math.max(0, (now.character.y - 3) / 11));
@@ -271,28 +272,25 @@ export function MillerMission({ input, audio, start, useMarker, onView, onCheckp
   return (
     <>
       <color attach="background" args={[stormColour]} />
-      <hemisphereLight args={["#9fb4c2", "#1b2428", 1.15]} />
-      <directionalLight position={[-60, 90, 30]} intensity={0.7} color="#bcd0dc" />
+      <hemisphereLight ref={skyLight} args={["#8fa9b8", "#10181b", 0.9]} />
+      <directionalLight ref={holeLight} position={gargantuaWay.clone().multiplyScalar(90)} intensity={0} color="#ffb27a" />
+      <directionalLight
+        position={[-44, 60, 26]}
+        intensity={0.7}
+        color="#bcd0dc"
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+        shadow-camera-left={-34}
+        shadow-camera-right={34}
+        shadow-camera-top={26}
+        shadow-camera-bottom={-26}
+        shadow-camera-far={140}
+        shadow-bias={-0.0006}
+        shadow-normalBias={0.04}
+      />
       <Weather frame={weather} />
       <Station state={state} />
       <Ship ref={ship} speed={engines.speed} boost={engines.boost} />
-
-      <group ref={gargantua}>
-        {[
-          { inner: 0, outer: 92, colour: "#04060a", strength: 1 },
-          { inner: 95, outer: 128, colour: "#ffd9a0", strength: 0.85 },
-          { inner: 128, outer: 190, colour: "#d98a4a", strength: 0.35 }
-        ].map((ring) => (
-          <mesh key={ring.outer} userData={{ strength: ring.strength }}>
-            <ringGeometry args={[ring.inner, ring.outer, 72]} />
-            <meshBasicMaterial color={ring.colour} transparent opacity={0} fog={false} depthWrite={false} />
-          </mesh>
-        ))}
-        <mesh position={[0, -10, 4]} userData={{ strength: 0.85 }}>
-          <planeGeometry args={[640, 16]} />
-          <meshBasicMaterial color="#ffe2b4" transparent opacity={0} fog={false} depthWrite={false} />
-        </mesh>
-      </group>
 
       <sprite ref={beaconGlow} position={beacon}>
         <spriteMaterial map={glow} sizeAttenuation={false} fog={false} depthTest={false} transparent toneMapped={false} />
