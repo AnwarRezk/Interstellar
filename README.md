@@ -75,12 +75,22 @@ npm run lint
 
 ## Controls
 
-- `W` / `S`: thrust and brake.
-- `A` / `D` or arrow keys: steer.
-- `Shift`: boost.
-- `E`: land or interact near landable worlds.
-- `Space`: cross the wormhole when close enough.
-- `R`: take off from a surface or restart after destruction.
+Every key can be changed in Settings. A gamepad works too.
+
+| | Flying | On foot |
+| --- | --- | --- |
+| Mouse or arrow keys | Steer | Look |
+| `W` / `S` | Throttle up / slow down | Walk |
+| `A` / `D` | Roll | Step sideways |
+| `Shift` | Boost | Hurry |
+| `Space` | Cross the wormhole | Jump |
+| `E` | Land | Use (hold for the dish and the letters) |
+| `R` | Take off or restart | |
+| `Esc` or `P` | Pause | Pause |
+
+## Relay Four
+
+The first campaign mission, in plain shapes for now: land on a failing relay station on Miller's planet, get it running, and leave before it sinks. The rules in `src/mission/` run without any graphics, so `npm test` plays the whole mission from start to finish.
 
 ## Creative Notes
 

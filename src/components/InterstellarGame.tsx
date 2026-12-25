@@ -8,7 +8,9 @@ import {
   type PlanetVisualKind,
   type ScenicBody
 } from "../data/journey";
-import { useKeyboard } from "../game/useKeyboard";
+import type { Action } from "../input/bindings";
+import type { InputManager } from "../input/InputManager";
+import { makeSteering, steer } from "../flight/steering";
 import { clampVectorLength, damp } from "../game/math";
 import type { HudState } from "./HUD";
 import { Planet } from "./Planet";
@@ -16,6 +18,7 @@ import { Ship } from "./Ship";
 import { Starfield, WormholeTunnel } from "./SpaceEnvironment";
 
 interface InterstellarGameProps {
+  input: InputManager;
   onHudUpdate: Dispatch<SetStateAction<HudState>>;
 }
 
@@ -34,8 +37,6 @@ interface FlightState {
   speed: number;
   transitionTimer: number;
   hudClock: number;
-  yaw: number;
-  pitch: number;
 }
 
 interface FlightSnapshot {
@@ -45,6 +46,8 @@ interface FlightSnapshot {
 }
 
 const up = new THREE.Vector3(0, 1, 0);
+const launchHeading = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.03, 0, 0, "YXZ"));
+const maxTurnRate = 1.5;
 const startPosition = new THREE.Vector3(0, 9, 34);
 const gargantuaPosition = new THREE.Vector3(1180, -112, -12450);
 const gargantuaRadius = 185;
@@ -188,14 +191,14 @@ function isRevealed(body: SpaceBody, position: THREE.Vector3) {
   return surfaceDistanceTo(body, position) < revealDistanceFor(body);
 }
 
-function promptFor(body: SpaceBody, distance: number, phase: FlightState["phase"]) {
-  if (phase === "destroyed") return "The ship was torn apart by Gargantua. Press R to restart near Earth.";
-  if (phase === "landed") return "R to take off. Look around the surface vignette.";
+function promptFor(body: SpaceBody, distance: number, phase: FlightState["phase"], keyLabel: (action: Action) => string) {
+  if (phase === "destroyed") return `The ship was torn apart by Gargantua. Press ${keyLabel("takeoff")} to restart near Earth.`;
+  if (phase === "landed") return `${keyLabel("takeoff")} to take off.`;
   if (phase === "transition") return "Wormhole transit. Hold steady.";
-  if (body.visualKind === "wormhole" && distance < wormholeEntryRange) return "Press Space to cross the wormhole.";
-  if (body.landable && distance < landingRange) return `Press E to land on ${body.label}.`;
+  if (body.visualKind === "wormhole" && distance < wormholeEntryRange) return `Press ${keyLabel("jump")} to cross the wormhole.`;
+  if (body.landable && distance < landingRange) return `Press ${keyLabel("interact")} to land on ${body.label}.`;
   if (body.visualKind === "sun") return "The Sun is a distant visual landmark, not a reachable target.";
-  return "Free flight: steer anywhere. Approach a landable world and press E.";
+  return "Free flight: steer anywhere, and land where you like.";
 }
 
 function isSolarSideBody(body: SpaceBody) {
@@ -221,21 +224,16 @@ function isGargantuaSystemBody(body: SpaceBody) {
   );
 }
 
-export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
-  const keys = useKeyboard();
+export function InterstellarGame({ input, onHudUpdate }: InterstellarGameProps) {
   const ship = useRef<THREE.Group>(null);
   const velocity = useRef(new THREE.Vector3(0, 0, -46));
-  const mouseSteer = useRef({ x: 0, y: 0 });
-  const previousInteract = useRef(false);
-  const previousSpace = useRef(false);
-  const previousTakeoff = useRef(false);
+  const heading = useRef(launchHeading.clone());
+  const steering = useRef(makeSteering());
   const state = useRef<FlightState>({
     phase: "launch",
     speed: 58,
     transitionTimer: 0,
-    hudClock: 0,
-    yaw: 0,
-    pitch: -0.03
+    hudClock: 0
   });
   const bodies = useMemo(() => allBodies(), []);
   const [landedBody, setLandedBody] = useState<SpaceBody | null>(null);
@@ -263,6 +261,7 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
     [flightSnapshot.position, visibleBodies]
   );
   const { camera, scene } = useThree();
+  const keyLabel = (action: Action) => input.label(action);
 
   useEffect(() => {
     scene.fog = new THREE.FogExp2("#02040b", 0.00014);
@@ -271,14 +270,12 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
     };
   }, [scene]);
 
-  useEffect(() => {
-    const onPointerMove = (event: PointerEvent) => {
-      mouseSteer.current.x = (event.clientX / window.innerWidth - 0.5) * 2;
-      mouseSteer.current.y = (event.clientY / window.innerHeight - 0.5) * 2;
-    };
-    window.addEventListener("pointermove", onPointerMove);
-    return () => window.removeEventListener("pointermove", onPointerMove);
-  }, []);
+  useEffect(
+    () => () => {
+      camera.up.copy(up);
+    },
+    [camera]
+  );
 
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 0.05);
@@ -286,12 +283,12 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
     if (!shipGroup) return;
 
     const flight = state.current;
-    const interactPressed = keys.current.scanPressed || (keys.current.scan && !previousInteract.current);
-    const spacePressed = keys.current.transitionPressed || (keys.current.transition && !previousSpace.current);
-    const takeoffPressed = keys.current.takeoffPressed || (keys.current.takeoff && !previousTakeoff.current);
-    keys.current.scanPressed = false;
-    keys.current.transitionPressed = false;
-    keys.current.takeoffPressed = false;
+    const controls = input.poll("flight");
+    const interactPressed = controls.interact;
+    const spacePressed = controls.jump;
+    const takeoffPressed = controls.takeoff;
+    const thrusting = controls.moveY > 0.05;
+    const braking = controls.moveY < -0.05;
 
     if (destroyedAt) {
       flight.phase = "destroyed";
@@ -307,8 +304,8 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
         velocity.current.set(0, 0, -46);
         flight.phase = "launch";
         flight.speed = 58;
-        flight.yaw = 0;
-        flight.pitch = -0.03;
+        heading.current.copy(launchHeading);
+        steering.current = makeSteering();
         setHasCrossedWormhole(false);
         setDestroyedAt(null);
       }
@@ -316,6 +313,7 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
       flight.phase = "landed";
       shipGroup.visible = false;
       const landingOrigin = shipGroup.position;
+      camera.up.copy(up);
       camera.position.lerp(landingOrigin.clone().add(new THREE.Vector3(0, 7.5, 18)), 1 - Math.exp(-dt * 5.4));
       camera.lookAt(landingOrigin.clone().add(new THREE.Vector3(0, 2.6, -16)));
 
@@ -327,6 +325,8 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
         flight.phase = "launch";
         flight.speed = 72;
         velocity.current.copy(launchDirection).multiplyScalar(72);
+        heading.current.setFromRotationMatrix(new THREE.Matrix4().lookAt(new THREE.Vector3(), launchDirection, up));
+        steering.current = makeSteering();
         setLandedBody(null);
       }
     } else if (flight.phase === "transition") {
@@ -346,37 +346,37 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
       }
     } else {
       shipGroup.visible = true;
-      const yawInput =
-        (Number(keys.current.left) - Number(keys.current.right)) * 1.35 - mouseSteer.current.x * 0.65;
-      const pitchInput =
-        (Number(keys.current.up) - Number(keys.current.down)) * 1.05 - mouseSteer.current.y * 0.45;
-
-      flight.yaw += yawInput * dt;
-      flight.pitch = THREE.MathUtils.clamp(flight.pitch + pitchInput * dt, -1.25, 1.25);
-
-      const quaternion = new THREE.Quaternion().setFromEuler(
-        new THREE.Euler(flight.pitch, flight.yaw, 0, "YXZ")
-      );
+      const turn = steer(steering.current, controls, maxTurnRate, dt);
+      const quaternion = heading.current;
+      quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(turn.pitch, turn.yaw, turn.roll, "YXZ")));
+      if (input.settings.flightAssist && Math.abs(controls.moveX) < 0.05) {
+        // Ease the wings level, except when pointing almost straight up or down.
+        const side = new THREE.Vector3(1, 0, 0).applyQuaternion(quaternion);
+        const climb = Math.abs(new THREE.Vector3(0, 0, -1).applyQuaternion(quaternion).y);
+        const strength = 1 - THREE.MathUtils.smoothstep(climb, 0.75, 0.97);
+        const above = new THREE.Vector3(0, 1, 0).applyQuaternion(quaternion);
+        const level = -Math.atan2(side.y, above.y) * strength * (1 - Math.exp(-dt * 1.6));
+        quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), level));
+      }
+      quaternion.normalize();
       const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(quaternion).normalize();
-      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(quaternion).normalize();
       const lift = new THREE.Vector3(0, 1, 0).applyQuaternion(quaternion).normalize();
 
-      const targetSpeed = keys.current.back
+      const targetSpeed = braking
         ? Math.max(8, flight.speed - 140 * dt)
-        : keys.current.forward
-          ? keys.current.boost
+        : thrusting
+          ? controls.boost
             ? 390
             : 215
           : Math.max(32, flight.speed * 0.996);
 
-      flight.speed = damp(flight.speed, targetSpeed, keys.current.forward || keys.current.back ? 2.4 : 0.45, dt);
+      flight.speed = damp(flight.speed, targetSpeed, thrusting || braking ? 2.4 : 0.45, dt);
       const desiredVelocity = forward.clone().multiplyScalar(flight.speed);
-      desiredVelocity.addScaledVector(right, (Number(keys.current.right) - Number(keys.current.left)) * 7);
-      desiredVelocity.addScaledVector(lift, (Number(keys.current.up) - Number(keys.current.down)) * 5);
       velocity.current.lerp(desiredVelocity, 1 - Math.exp(-dt * 1.8));
-      clampVectorLength(velocity.current, keys.current.boost ? 420 : 260);
+      clampVectorLength(velocity.current, controls.boost ? 420 : 260);
       shipGroup.position.addScaledVector(velocity.current, dt);
-      shipGroup.quaternion.slerp(quaternion, 1 - Math.exp(-dt * 8));
+      const bank = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), steering.current.yawRate * 0.4);
+      shipGroup.quaternion.slerp(quaternion.clone().multiply(bank), 1 - Math.exp(-dt * 8));
 
       if (hasCrossedWormhole) {
         const toGargantua = gargantuaPosition.clone().sub(shipGroup.position);
@@ -435,11 +435,11 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
         flight.phase = shipGroup.position.z > -120 ? "launch" : "cruise";
       }
       const cameraDirection = velocity.current.lengthSq() > 4 ? velocity.current.clone().normalize() : forward;
-      const cameraRight = new THREE.Vector3().crossVectors(cameraDirection, up).normalize();
+      const cameraRight = new THREE.Vector3().crossVectors(cameraDirection, lift).normalize();
       const cameraTarget = shipGroup.position
         .clone()
         .addScaledVector(cameraDirection, -28)
-        .addScaledVector(up, 10)
+        .addScaledVector(lift, 10)
         .addScaledVector(cameraRight, 3);
       const gargantuaProximity = hasCrossedWormhole
         ? 1 - THREE.MathUtils.smoothstep(gargantuaPosition.distanceTo(shipGroup.position), 260, 1600)
@@ -447,19 +447,17 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
       const launchTremor = shipGroup.position.z > -420 ? 1 - THREE.MathUtils.smoothstep(-shipGroup.position.z, 0, 420) : 0;
       const speedTremor = THREE.MathUtils.clamp(flight.speed / 420, 0, 1);
       const shakeStrength =
-        (keys.current.boost ? 0.7 : 0.16) * speedTremor + launchTremor * 0.22 + gargantuaProximity * 0.85;
+        ((controls.boost ? 0.7 : 0.16) * speedTremor + launchTremor * 0.22 + gargantuaProximity * 0.85) *
+        input.settings.cameraMotion;
       const shake = new THREE.Vector3(
         Math.sin(performance.now() * 0.018) * shakeStrength,
         Math.cos(performance.now() * 0.015) * shakeStrength * 0.7,
         Math.sin(performance.now() * 0.011) * shakeStrength
       );
       camera.position.lerp(cameraTarget.add(shake), 1 - Math.exp(-dt * 3.4));
+      camera.up.lerp(lift, 1 - Math.exp(-dt * 4)).normalize();
       camera.lookAt(shipGroup.position.clone().addScaledVector(cameraDirection, 22));
     }
-
-    previousInteract.current = keys.current.scan;
-    previousSpace.current = keys.current.transition;
-    previousTakeoff.current = keys.current.takeoff;
 
     flight.hudClock += dt;
     if (flight.hudClock > 0.1) {
@@ -468,7 +466,7 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
       setFlightSnapshot({
         position: currentPosition.clone(),
         speed: flight.speed,
-        boost: keys.current.boost
+        boost: controls.boost
       });
       const nearest = landedBody
         ? { body: landedBody, distance: 0 }
@@ -512,10 +510,10 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
         scanProgress: 0,
         prompt:
           flight.phase === "destroyed"
-            ? promptFor(nearest.body, nearest.distance, "destroyed")
+            ? promptFor(nearest.body, nearest.distance, "destroyed", keyLabel)
             : landedBody
-              ? promptFor(landedBody, 0, "landed")
-              : promptFor(nearest.body, nearest.distance, flight.phase),
+              ? promptFor(landedBody, 0, "landed", keyLabel)
+              : promptFor(nearest.body, nearest.distance, flight.phase, keyLabel),
         warning
       });
     }
@@ -560,7 +558,7 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
   );
 }
 
-function StartupPosition({ ship }: { ship: React.RefObject<THREE.Group> }) {
+function StartupPosition({ ship }: { ship: React.RefObject<THREE.Group | null> }) {
   useEffect(() => {
     if (ship.current) {
       ship.current.position.copy(startPosition);

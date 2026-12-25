@@ -13,9 +13,10 @@ export interface HudState {
 
 interface HUDProps {
   state: HudState;
+  hints: string[];
 }
 
-export function HUD({ state }: HUDProps) {
+export function HUD({ state, hints }: HUDProps) {
   return (
     <div className="hud">
       <div className="reticle" />
@@ -55,12 +56,9 @@ export function HUD({ state }: HUDProps) {
       {state.prompt ? <div className="mission-prompt">{state.prompt}</div> : null}
 
       <div className="controls-strip">
-        <span>W/S thrust</span>
-        <span>A/D or arrows steer</span>
-        <span>Shift boost</span>
-        <span>E land / interact</span>
-        <span>Space wormhole</span>
-        <span>R take off</span>
+        {hints.map((hint) => (
+          <span key={hint}>{hint}</span>
+        ))}
       </div>
     </div>
   );
