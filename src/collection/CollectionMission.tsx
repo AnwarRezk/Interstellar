@@ -28,8 +28,9 @@ import { CollectionGuide } from "./guide";
 import { Orbit } from "./Orbit";
 import { spots, waterHeight } from "./quay";
 import { Quay } from "./Quay";
-import { makeGlobeTexture, makeSkyMaterial, setSkyHeight, skyUniforms, sunnySide, sunWay } from "./sky";
+import { makeGlobeTexture, makeSkyMaterial, setSkyHeight, skyUniforms, sunnySide } from "./sky";
 import { swingingAway } from "./tumble";
+import { Vapour } from "./Vapour";
 
 export interface CollectionView extends HudView {
   /** What to do now, for the pause screen. */
@@ -49,6 +50,9 @@ interface CollectionMissionProps {
 }
 
 const restartAfter = 2.2;
+/** The mission moves before everything that is drawn from it, so nothing is a frame behind the ship. */
+const first = -1;
+const cloudFog = new THREE.Color("#8a7672");
 
 function useLabel(state: CollectionState) {
   const spot = usable(state);
@@ -130,7 +134,7 @@ export const CollectionMission = memo(function CollectionMission({
   const target = useMemo(() => new THREE.Object3D(), []);
 
   useEffect(() => {
-    scene.fog = new THREE.FogExp2("#a98d80", 0.0003);
+    scene.fog = new THREE.FogExp2("#4a4350", 0.0003);
     gl.shadowMap.autoUpdate = false;
     gl.shadowMap.needsUpdate = true;
     return () => {
@@ -280,19 +284,20 @@ export const CollectionMission = memo(function CollectionMission({
     skyUniforms.time.value = time;
     setSkyHeight(camera.position.y);
     const space = skyUniforms.space.value;
+    if (scene.fog instanceof THREE.FogExp2) scene.fog.color.set("#4a4350").lerp(cloudFog, skyUniforms.cloud.value);
     if (scene.fog instanceof THREE.FogExp2) scene.fog.density = 0.0003 * (1 - space) + skyUniforms.cloud.value * 0.012;
     if (skyLight.current) {
-      skyLight.current.color.set("#a9bdd2").lerp(new THREE.Color("#3a4a63"), space);
-      skyLight.current.groundColor.set("#6b5140").lerp(new THREE.Color("#5f86b8"), space);
-      skyLight.current.intensity = 1.7 - space * 0.1;
+      skyLight.current.color.set("#5f7ea6").lerp(new THREE.Color("#3a4a63"), space);
+      skyLight.current.groundColor.set("#4a3428").lerp(new THREE.Color("#5f86b8"), space);
+      skyLight.current.intensity = 1.05 + space * 0.55;
     }
     if (sunLight.current) {
       const onQuay = isOnFoot(phase) || phase === "liftoff";
       if (onQuay) target.position.set(4, 0, 18);
       else target.position.set(craft.x, craft.y, craft.z);
-      sunLight.current.position.copy(target.position).addScaledVector(sunWay, 90);
-      sunLight.current.color.set("#ffc391").lerp(new THREE.Color("#fff3e2"), space);
-      sunLight.current.intensity = (2.6 + space * 0.8) * (1 - skyUniforms.cloud.value * 0.8);
+      sunLight.current.position.copy(target.position).addScaledVector(skyUniforms.sun.value, 90);
+      sunLight.current.color.set("#ff9a56").lerp(new THREE.Color("#fff3e2"), space);
+      sunLight.current.intensity = (3.1 + space * 0.3) * (1 - skyUniforms.cloud.value * 0.8);
     }
 
     const spot = usable(now);
@@ -332,7 +337,7 @@ export const CollectionMission = memo(function CollectionMission({
       const boost = controls.boost && speed > 0;
       setEngines((old) => (old.speed === speed && old.boost === boost ? old : { speed, boost }));
     }
-  });
+  }, first);
 
   return (
     <>
@@ -351,10 +356,11 @@ export const CollectionMission = memo(function CollectionMission({
         shadow-camera-top={36}
         shadow-camera-bottom={-36}
         shadow-camera-far={180}
-        shadow-bias={-0.0006}
-        shadow-normalBias={0.05}
+        shadow-bias={-0.0009}
+        shadow-normalBias={0.09}
       />
       <Quay state={state} glow={glow} />
+      <Vapour state={state} />
       <Orbit state={state} ship={ship} glow={glow} />
       <Ship ref={ship} speed={engines.speed} boost={engines.boost} />
     </>

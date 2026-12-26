@@ -15,6 +15,17 @@ export const waterHeight = -1.6;
 /** The boards that are missing from the jetty. */
 export const gap = { z0: 22.2, z1: 24 };
 export const jettyX = 9.5;
+/** Hole in the west wall of the shed, over the bench: height, then distance along the wall. */
+export const shedWindow = { y0: 1.3, y1: 2.55, z0: 41.6, z1: 44.4 };
+/** Lamp heads: x, y, z. */
+export const quayLamps = [
+  [11.1, 3.3, 13],
+  [7.9, 3.3, 21.2],
+  [11.1, 3.3, 31],
+  [-10.6, 3.3, -11.5],
+  [11.6, 3.3, -11.5]
+] as const;
+export const shedLamp = [9.5, 2.75, 43.2] as const;
 
 export const solids: Box[] = [
   box("stage", "deck", -11, 12, -0.4, 0, -12, 12),
@@ -31,7 +42,11 @@ export const solids: Box[] = [
   box("shed-front-east", "hull", 13, 14, 0, 3.6, 40, 40.2),
   box("shed-roof", "hull", 4.6, 14.4, 3.6, 3.8, 39.4, 48.4),
   box("bench", "machine", 5.2, 6.4, 0, 0.9, 41.4, 44.6),
-  box("sorting-racks", "machine", 12.9, 13.8, 0, 2.2, 41.4, 46.6)
+  box("sorting-racks", "machine", 12.9, 13.8, 0, 2.2, 41.4, 46.6),
+  box("stove", "machine", 5.3, 6.3, 0, 1.1, 46.6, 47.6),
+
+  box("crates", "machine", 10, 11.7, 0, 1.2, 4.6, 7.4),
+  box("derrick", "machine", 10.4, 11.2, 0, 4, -10.8, -10)
 ];
 
 export const spots = {

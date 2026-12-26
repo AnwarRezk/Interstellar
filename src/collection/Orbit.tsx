@@ -1,13 +1,15 @@
 import { useFrame } from "@react-three/fiber";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
+import type { Part } from "../mission/pile";
+import { wornMetal } from "../mission/wornMetal";
 import type { CollectionState } from "./collection";
-import { sunnySide } from "./sky";
+import { buildContainer, buildPicket, markPanel, picketArm, picketHooks, ringPlace } from "./orbitParts";
+import { makeSackGeometry, makeSackMaterial } from "./sack";
+import { containerMarks, hookNumber } from "./signs";
+import { skyUniforms, sunnySide } from "./sky";
 import { facing, swingingAway } from "./tumble";
 
-/** Half the container's length, and where the ring sits: out on the side the camera is, so the line never hides behind the drum. */
-const halfLength = 4;
-const ringPlace = new THREE.Vector3(2.5, 0, halfLength);
 const cradle = new THREE.Vector3(0, -3.75, 0.4);
 const winch = new THREE.Vector3(1.6, -1.7, -4.4);
 const lineSegments = 24;
@@ -15,28 +17,105 @@ const lineSegments = 24;
 const orange = new THREE.Color("#ff8a35");
 const white = new THREE.Color("#f4fff4");
 
-function numberNine() {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 128;
-  const context = canvas.getContext("2d")!;
-  context.fillStyle = "#efe6d2";
-  context.font = "800 118px 'Archivo Variable', sans-serif";
-  context.textAlign = "center";
-  context.textBaseline = "middle";
-  context.fillText("9", 64, 70);
-  return new THREE.CanvasTexture(canvas);
+interface OrbitProps {
+  state: React.RefObject<CollectionState>;
+  ship: React.RefObject<THREE.Group | null>;
+  glow: THREE.Texture;
+}
+type Materials = Partial<Record<Part, THREE.Material>>;
+
+/** Metal that has spent years in sunlight without air: faded, streaked and dry. */
+const makeMaterials = (): Materials => ({
+  hull: wornMetal({ paint: "#5f8576", rust: 0.2, plates: [1.6, 1.6], wet: 0.1, dry: true }),
+  fitting: wornMetal({ paint: "#c9bd9f", rust: 0.2, wet: 0.1, dry: true }),
+  door: wornMetal({ paint: "#d06427", rust: 0.22, wet: 0.1, dry: true }),
+  room: wornMetal({ paint: "#c2b799", rust: 0.22, wet: 0.1, dry: true }),
+  machine: wornMetal({ paint: "#5a7468", rust: 0.25, plates: [2.6, 2.5], wet: 0.1, dry: true }),
+  rail: wornMetal({ paint: "#c98f2a", rust: 0.25, wet: 0.1, dry: true }),
+  steel: wornMetal({ paint: "#6c7472", rust: 0.3, wet: 0.2, dry: true, metalness: 0.45 }),
+  dark: new THREE.MeshStandardMaterial({ color: "#0b0c0c", roughness: 0.9 }),
+  cloth: new THREE.MeshStandardMaterial({ color: "#a8854f", roughness: 0.95 }),
+  screen: new THREE.MeshStandardMaterial({ color: "#0c1830", roughness: 0.22, metalness: 0.6 }),
+  glass: new THREE.MeshBasicMaterial({ color: "#ffdca6", toneMapped: false })
+});
+
+function Built({ pieces, materials }: { pieces: ReturnType<typeof buildContainer>; materials: Materials }) {
+  return pieces.map(({ part, geometry }) => <mesh key={part} geometry={geometry} material={materials[part]} castShadow receiveShadow />);
 }
 
-function Container({ state, ship, glow }: { state: React.RefObject<CollectionState>; ship: React.RefObject<THREE.Group | null>; glow: THREE.Texture }) {
+const letterCount = 60;
+
+/** Letters that got out through the tear, turning in the sunlight. */
+function makeLetters() {
+  const geometry = new THREE.InstancedBufferGeometry();
+  const sheet = new THREE.PlaneGeometry(0.34, 0.22);
+  geometry.index = sheet.index;
+  geometry.setAttribute("position", sheet.attributes.position);
+  geometry.instanceCount = letterCount;
+  geometry.setAttribute("seed", new THREE.InstancedBufferAttribute(Float32Array.from({ length: letterCount * 4 }, () => Math.random()), 4));
+  const material = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    uniforms: { time: skyUniforms.time, sun: skyUniforms.sun },
+    vertexShader: /* glsl */ `
+      uniform float time;
+      attribute vec4 seed;
+      varying vec3 out_;
+      varying vec2 on;
+      varying float tone;
+      mat3 turn(vec3 axis, float angle) {
+        float s = sin(angle), c = cos(angle), k = 1.0 - c;
+        return mat3(c + axis.x * axis.x * k, axis.y * axis.x * k + axis.z * s, axis.z * axis.x * k - axis.y * s,
+          axis.x * axis.y * k - axis.z * s, c + axis.y * axis.y * k, axis.z * axis.y * k + axis.x * s,
+          axis.x * axis.z * k + axis.y * s, axis.y * axis.z * k - axis.x * s, c + axis.z * axis.z * k);
+      }
+      void main() {
+        mat3 way = turn(normalize(seed.xyz - 0.5), time * (0.25 + seed.w * 0.7) + seed.x * 20.0);
+        float angle = seed.x * 6.2831853 + time * 0.012 * (0.4 + seed.w);
+        float far = 3.4 + pow(seed.y, 1.6) * 17.0;
+        vec3 home = vec3(cos(angle) * far, (seed.z - 0.5) * 11.0 + sin(time * 0.11 + seed.w * 9.0) * 0.5, sin(angle) * far);
+        out_ = way * vec3(0.0, 0.0, 1.0);
+        tone = seed.w;
+        on = position.xy / vec2(0.34, 0.22);
+        vec3 place = (modelMatrix * vec4(home + way * position * (0.6 + 0.5 * seed.z), 1.0)).xyz;
+        gl_Position = projectionMatrix * viewMatrix * vec4(place, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 sun;
+      varying vec3 out_;
+      varying vec2 on;
+      varying float tone;
+      void main() {
+        vec3 paper = mix(vec3(0.72, 0.62, 0.46), vec3(0.46, 0.56, 0.64), step(0.72, tone));
+        if (gl_FrontFacing) {
+          // A stamp, and three lines of an address.
+          float stamp = step(0.28, on.x) * step(on.x, 0.43) * step(0.14, on.y) * step(on.y, 0.4);
+          paper = mix(paper, tone > 0.4 ? vec3(0.6, 0.2, 0.08) : vec3(0.1, 0.26, 0.21), stamp);
+          float row = fract(on.y * 7.0);
+          paper *= 1.0 - 0.55 * step(0.38, row) * step(row, 0.55) * step(-0.36, on.y) * step(on.y, 0.06) * step(-0.24, on.x) * step(on.x, 0.2 - 0.1 * floor(-on.y * 7.0));
+        } else {
+          // The flap.
+          paper *= 1.0 - 0.35 * smoothstep(0.03, 0.0, abs(on.y - (abs(on.x) * 1.1 - 0.06)));
+        }
+        gl_FragColor = vec4(paper * (abs(dot(out_, sun)) * 1.35 + 0.08), 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `
+  });
+  return { geometry, material };
+}
+
+function Container({ state, ship, glow, materials }: OrbitProps & { materials: Materials }) {
   const drum = useRef<THREE.Group>(null);
   const arm = useRef<THREE.Group>(null);
   const lamp = useRef<THREE.Sprite>(null);
   const beacon = useRef<THREE.Sprite>(null);
-  const number = useMemo(numberNine, []);
+  const letters = useRef<THREE.Mesh>(null);
+  const built = useMemo(() => ({ pieces: buildContainer(), marks: containerMarks(), panels: [markPanel(1), markPanel(-1)], letters: makeLetters() }), []);
   const line = useMemo(() => {
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array((lineSegments + 1) * 3), 3));
-    const made = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: "#ffffff", toneMapped: false }));
+    const geometry = new THREE.CylinderGeometry(0.045, 0.045, 1, 6, 1, true);
+    const made = new THREE.InstancedMesh(geometry, new THREE.MeshStandardMaterial({ color: "#c9b48c", emissive: "#ff9a3c", emissiveIntensity: 0, roughness: 0.8 }), lineSegments);
     made.frustumCulled = false;
     return made;
   }, []);
@@ -48,6 +127,11 @@ function Container({ state, ship, glow }: { state: React.RefObject<CollectionSta
       from: new THREE.Vector3(),
       to: new THREE.Vector3(),
       at: new THREE.Vector3(),
+      last: new THREE.Vector3(),
+      step: new THREE.Vector3(),
+      lean: new THREE.Quaternion(),
+      size: new THREE.Vector3(),
+      matrix: new THREE.Matrix4(),
       tight: 0,
       side: new THREE.Vector3(1, 0, 0),
       up: new THREE.Vector3(0, 1, 0)
@@ -62,6 +146,10 @@ function Container({ state, ship, glow }: { state: React.RefObject<CollectionSta
     if (!drum.current || !arm.current || !ship.current || !lamp.current || !beacon.current) return;
     drum.current.visible = inOrbit && phase !== "failed";
     line.visible = false;
+    if (letters.current) {
+      letters.current.visible = inOrbit && phase !== "failed" && phase !== "burn";
+      letters.current.position.set(container.x, container.y, container.z);
+    }
     beacon.current.visible = phase === "find" && Math.sin(now.elapsed * 5) > -0.2;
     if (!drum.current.visible) return;
 
@@ -109,49 +197,39 @@ function Container({ state, ship, glow }: { state: React.RefObject<CollectionSta
       work.to.lerpVectors(work.from, work.at.set(container.x, container.y - 3, container.z), share);
       work.tight = 0;
     }
-    const points = line.geometry.attributes.position;
     for (let index = 0; index <= lineSegments; index += 1) {
       const share = index / lineSegments;
       const slack = (1 - work.tight) * Math.sin(share * Math.PI);
+      // A tight line trembles.
+      const hum = work.tight * Math.sin(share * Math.PI * 3) * Math.sin(now.elapsed * 47) * 0.03;
       work.at.lerpVectors(work.from, work.to, share);
-      points.setXYZ(index, work.at.x + Math.sin(share * 9 + now.elapsed * 1.7) * slack * 0.5, work.at.y - slack * 2.2, work.at.z);
+      work.at.x += Math.sin(share * 9 + now.elapsed * 1.7) * slack * 0.5;
+      work.at.y += hum - slack * 2.2;
+      if (index > 0) {
+        work.step.copy(work.at).sub(work.last);
+        const long = Math.max(0.001, work.step.length());
+        work.lean.setFromUnitVectors(work.up, work.step.divideScalar(long));
+        work.matrix.compose(work.last.lerp(work.at, 0.5), work.lean, work.size.set(1, long * 1.03, 1));
+        line.setMatrixAt(index - 1, work.matrix);
+      }
+      work.last.copy(work.at);
     }
-    points.needsUpdate = true;
-    line.material.color.set(work.tight > 0.5 ? "#ffb35c" : "#aebbc0");
+    line.instanceMatrix.needsUpdate = true;
+    line.material.emissiveIntensity = work.tight * 0.55;
   });
 
   return (
     <>
       <group ref={drum} visible={false}>
-        <mesh rotation-x={Math.PI / 2} castShadow receiveShadow>
-          <cylinderGeometry args={[1.7, 1.7, halfLength * 2 - 0.8, 12]} />
-          <meshStandardMaterial color="#7d9a8c" roughness={0.75} metalness={0.15} flatShading />
-        </mesh>
-        {[-1, 1].map((end) => (
-          <mesh key={end} position={[0, 0, end * (halfLength - 0.2)]} rotation-x={Math.PI / 2} castShadow>
-            <cylinderGeometry args={end > 0 ? [1.45, 1.78, 0.5, 12] : [1.78, 1.45, 0.5, 12]} />
-            <meshStandardMaterial color={end > 0 ? "#d8662a" : "#d9cfb8"} roughness={0.7} flatShading />
+        <Built pieces={built.pieces} materials={materials} />
+        {built.panels.map((geometry, index) => (
+          <mesh key={index} geometry={geometry} receiveShadow>
+            <meshStandardMaterial map={built.marks} transparent roughness={0.85} polygonOffset polygonOffsetFactor={-2} />
           </mesh>
         ))}
-        {[-2.2, -0.75, 0.75, 2.2].map((z) => (
-          <mesh key={z} position={[0, 0, z]} castShadow>
-            <torusGeometry args={[1.72, 0.09, 6, 12]} />
-            <meshStandardMaterial color="#3f4b47" roughness={0.6} metalness={0.4} />
-          </mesh>
-        ))}
-        {[-1, 1].map((side) => (
-          <mesh key={side} position={[side * 1.69, 0, 0]} rotation={[0, (side * Math.PI) / 2, 0]}>
-            <planeGeometry args={[1.25, 1.25]} />
-            <meshStandardMaterial map={number} transparent roughness={0.8} polygonOffset polygonOffsetFactor={-2} />
-          </mesh>
-        ))}
-        <mesh position={[0, 0, halfLength - 0.15]} rotation-z={Math.PI / 2} castShadow>
-          <cylinderGeometry args={[0.1, 0.1, 5, 6]} />
-          <meshStandardMaterial color="#d8662a" />
-        </mesh>
         <group ref={arm}>
           <mesh position={ringPlace} rotation-y={Math.PI / 2}>
-            <torusGeometry args={[0.36, 0.09, 8, 18]} />
+            <torusGeometry args={[0.36, 0.085, 10, 28]} />
             <meshStandardMaterial color="#f0e6d0" roughness={0.4} metalness={0.4} />
           </mesh>
           <sprite ref={lamp} position={ringPlace} scale={2.6}>
@@ -170,14 +248,16 @@ function Container({ state, ship, glow }: { state: React.RefObject<CollectionSta
           toneMapped={false}
         />
       </sprite>
+      <mesh ref={letters} geometry={built.letters.geometry} material={built.letters.material} frustumCulled={false} visible={false} />
       <primitive object={line} />
     </>
   );
 }
 
 /** A mast in orbit where containers wait to be collected. All its hooks are empty now. */
-function Picket({ state, glow }: { state: React.RefObject<CollectionState>; glow: THREE.Texture }) {
+function Picket({ state, glow, materials }: Pick<OrbitProps, "state" | "glow"> & { materials: Materials }) {
   const mast = useRef<THREE.Group>(null);
+  const built = useMemo(() => ({ pieces: buildPicket(), numbers: Array.from({ length: picketHooks }, (_, index) => hookNumber(picketHooks - index)) }), []);
   const lamp = useRef<THREE.Sprite>(null);
   useFrame(() => {
     const { picket, phase, elapsed } = state.current;
@@ -189,26 +269,16 @@ function Picket({ state, glow }: { state: React.RefObject<CollectionState>; glow
   return (
     <group ref={mast} visible={false} rotation={[0.12, 0.5, 0.2]}>
       <group position={[0, -49, 0]}>
-        <mesh castShadow>
-          <cylinderGeometry args={[1.1, 1.1, 92, 8]} />
-          <meshStandardMaterial color="#8f9a92" roughness={0.7} metalness={0.2} flatShading />
-        </mesh>
-        {Array.from({ length: 9 }, (_, index) => (
-          <group key={index} position={[0, -36 + index * 8.4, 0]} rotation-y={(index % 2) * Math.PI}>
-            <mesh position={[7, 0, 0]} rotation-z={Math.PI / 2}>
-              <cylinderGeometry args={[0.35, 0.5, 13, 6]} />
-              <meshStandardMaterial color="#d9cfb8" roughness={0.8} />
+        <Built pieces={built.pieces} materials={materials} />
+        {built.numbers.flatMap((map, index) => {
+          const { y, side } = picketArm(index);
+          return [1, -1].map((face) => (
+            <mesh key={`${index},${face}`} position={[side * 4.6, y + 0.35, face * 0.44]} rotation-y={face > 0 ? 0 : Math.PI}>
+              <planeGeometry args={[1.7, 1.7]} />
+              <meshStandardMaterial map={map} color="#27332e" transparent roughness={0.9} />
             </mesh>
-            <mesh position={[13.4, -1.5, 0]} rotation-z={Math.PI * 0.9}>
-              <torusGeometry args={[1.5, 0.28, 6, 14, Math.PI * 1.35]} />
-              <meshStandardMaterial color="#d8662a" roughness={0.6} />
-            </mesh>
-          </group>
-        ))}
-        <mesh position={[0, 49, 0]}>
-          <sphereGeometry args={[3, 16, 12]} />
-          <meshBasicMaterial color="#ffcf90" toneMapped={false} />
-        </mesh>
+          ));
+        })}
         <sprite ref={lamp} position={[0, 49, 0]} scale={0.03}>
           <spriteMaterial
             map={glow}
@@ -227,6 +297,7 @@ function Picket({ state, glow }: { state: React.RefObject<CollectionState>; glow
 
 function Sack({ state, glow }: { state: React.RefObject<CollectionState>; glow: THREE.Texture }) {
   const sack = useRef<THREE.Group>(null);
+  const [geometry, material] = useMemo(() => [makeSackGeometry(), makeSackMaterial()], []);
   const lamp = useRef<THREE.Sprite>(null);
   useFrame((_, dt) => {
     const now = state.current;
@@ -239,10 +310,7 @@ function Sack({ state, glow }: { state: React.RefObject<CollectionState>; glow: 
   });
   return (
     <group ref={sack} visible={false}>
-      <mesh scale={[1, 0.9, 1.5]} castShadow>
-        <sphereGeometry args={[1.3, 12, 9]} />
-        <meshStandardMaterial color="#b98d56" roughness={0.95} flatShading />
-      </mesh>
+      <mesh geometry={geometry} material={material} position-y={-1.2} scale={2.6} castShadow receiveShadow />
       <sprite ref={lamp} scale={0.05}>
         <spriteMaterial
           map={glow}
@@ -275,11 +343,13 @@ function DepartingLight({ state, glow }: { state: React.RefObject<CollectionStat
   );
 }
 
-export function Orbit(props: { state: React.RefObject<CollectionState>; ship: React.RefObject<THREE.Group | null>; glow: THREE.Texture }) {
+export function Orbit(props: OrbitProps) {
+  const materials = useMemo(makeMaterials, []);
+  useEffect(() => () => Object.values(materials).forEach((material) => material.dispose()), [materials]);
   return (
     <>
-      <Container {...props} />
-      <Picket state={props.state} glow={props.glow} />
+      <Container {...props} materials={materials} />
+      <Picket state={props.state} glow={props.glow} materials={materials} />
       <Sack state={props.state} glow={props.glow} />
       <DepartingLight state={props.state} glow={props.glow} />
     </>
