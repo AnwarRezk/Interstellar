@@ -1,5 +1,5 @@
 import type { InputFrame } from "../input/frame";
-import { pell, type Line } from "./cast";
+import { ultron, type Line } from "./cast";
 import { Coach, steering, type Hint, type Lesson } from "./Coach";
 
 export interface JourneyMoment {
@@ -15,9 +15,9 @@ export interface JourneyMoment {
 }
 
 export const journeyLessons = {
-  steer: { id: "steer", control: "look", verb: "Steer", doing: steering, practice: 0.5, line: pell("Clear of the tower. She's yours. Nice and gentle on the nose.") },
-  throttle: { id: "throttle", control: "forward", verb: "Open the throttle", doing: (input) => input.moveY > 0.2, practice: 0.5, line: pell("Good hands. Now give her some throttle.") },
-  boost: { id: "boost", control: "boost", verb: "Boost", doing: (input) => input.boost && input.moveY > 0.2, practice: 0.8, line: pell("Space is mostly the part in between. Hold the boost and we'll skip some of it.") }
+  steer: { id: "steer", control: "look", verb: "Steer", doing: steering, practice: 0.5, line: ultron("Clear of the tower. She's yours. Nice and gentle on the nose.") },
+  throttle: { id: "throttle", control: "forward", verb: "Open the throttle", doing: (input) => input.moveY > 0.2, practice: 0.5, line: ultron("Good hands. Now give her some throttle.") },
+  boost: { id: "boost", control: "boost", verb: "Boost", doing: (input) => input.boost && input.moveY > 0.2, practice: 0.8, line: ultron("Space is mostly the part in between. Hold the boost and we'll skip some of it.") }
 } satisfies Record<string, Lesson>;
 
 const worlds: Record<string, string> = {
@@ -34,7 +34,7 @@ const worlds: Record<string, string> = {
   gargantua: "Gargantua. The bright ring is gas, falling in. Stay well outside it and so will we."
 };
 
-/** Free flight's one voice: Pell, talking when there is something worth saying. */
+/** Free flight's one voice: Ultron, talking when there is something worth saying. */
 export class JourneyGuide {
   private queue: { line: Line; left: number }[] = [];
   private met = new Set<string>();
@@ -57,11 +57,11 @@ export class JourneyGuide {
     }
     const destroyed = moment.phase === "destroyed";
     const { last } = this;
-    if (destroyed && !last.destroyed) this.interrupt(pell("That was the edge, and we went over it. Nothing comes back from there. Shall we try again?"));
-    else if (moment.crossed && !last.crossed) this.interrupt(pell("We're through. Different sky. Home is a very long way behind us now."));
-    else if (moment.tooHeavy && !last.tooHeavy) this.interrupt(pell("Gargantua has hold of us. Turn away and burn, now."));
-    else if (moment.tooHot && !last.tooHot) this.interrupt(pell("That's as near the Sun as the paint allows. Turn us round."));
-    else if (moment.landed && !last.landed) this.interrupt(pell("Down safe. Take a minute and look around. I'll be ready when you are."));
+    if (destroyed && !last.destroyed) this.interrupt(ultron("That was the edge, and we went over it. Nothing comes back from there. Shall we try again?"));
+    else if (moment.crossed && !last.crossed) this.interrupt(ultron("We're through. Different sky. Home is a very long way behind us now."));
+    else if (moment.tooHeavy && !last.tooHeavy) this.interrupt(ultron("Gargantua has hold of us. Turn away and burn, now."));
+    else if (moment.tooHot && !last.tooHot) this.interrupt(ultron("That's as near the Sun as the paint allows. Turn us round."));
+    else if (moment.landed && !last.landed) this.interrupt(ultron("Down safe. Take a minute and look around. I'll be ready when you are."));
     this.last = {
       landed: moment.landed,
       crossed: moment.crossed,
@@ -77,13 +77,13 @@ export class JourneyGuide {
     const { near } = moment;
     if (flying && near && worlds[near] && !this.met.has(near) && !this.queue.length) {
       this.met.add(near);
-      this.tell(pell(worlds[near]));
+      this.tell(ultron(worlds[near]));
     }
 
     this.silence = this.queue.length || !flying ? 0 : this.silence + dt;
     if (this.silence > 45) {
       this.silence = 0;
-      this.tell(pell(moment.crossed ? "Three worlds and one black hole. Pick a light and I'll follow it." : "Next lights are further out. Keep the Sun behind us and we'll find Saturn."));
+      this.tell(ultron(moment.crossed ? "Three worlds and one black hole. Pick a light and I'll follow it." : "Next lights are further out. Keep the Sun behind us and we'll find Saturn."));
     }
 
     if (destroyed) hint = { control: "takeoff", verb: "Try again" };

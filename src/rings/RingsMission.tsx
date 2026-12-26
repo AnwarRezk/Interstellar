@@ -5,12 +5,13 @@ import type { StormAudio } from "../audio/StormAudio";
 import { Ship } from "../components/Ship";
 import type { Hint } from "../guide/Coach";
 import { GoalCard } from "../guide/GoalCard";
-import { WayMarker } from "../guide/markers";
+import { placeUseMarker, WayMarker } from "../guide/markers";
 import type { InputManager } from "../input/InputManager";
 import type { Goal } from "../mission/mission";
 import type { HudView } from "../mission/MissionHud";
 import { RingsGuide } from "./guide";
 import { musicFor } from "./music";
+import { relay } from "./path";
 import { createRings, goal, snapshot, speed, stepRings, waypoint, type RingsSnapshot, type RingsState } from "./rings";
 import { Grains, Ice, ListeningCircle, Relay } from "./Scene";
 import { homeShare, makeSkyMaterial, sunWay, updateSky } from "./sky";
@@ -30,6 +31,7 @@ interface RingsMissionProps {
   input: InputManager;
   audio: StormAudio;
   start: RingsSnapshot;
+  useMarker: React.RefObject<HTMLDivElement | null>;
   wayMarker: React.RefObject<HTMLDivElement | null>;
   onFrame: (seconds: number) => void;
   onView: (view: RingsView) => void;
@@ -43,14 +45,16 @@ const first = -1;
 const fieldOfView = 68;
 
 function describe(state: RingsState, hint: Hint | null, card: Goal | null): RingsView {
+  // The switch is drawn beside the relay, with a ring that fills up while it is held.
+  const lending = state.phase === "berth" && hint?.control === "interact";
   return {
     phase: state.phase,
     objective: goal(state),
     goal: card,
     outside: true,
-    use: null,
-    progress: 0,
-    hint,
+    use: lending ? hint.verb : null,
+    progress: lending ? state.lent : 0,
+    hint: lending ? null : hint,
     line: state.radio[0]?.line ?? null,
     elapsed: Math.floor(state.elapsed),
     announceTime: false,
@@ -59,7 +63,7 @@ function describe(state: RingsState, hint: Hint | null, card: Goal | null): Ring
   };
 }
 
-export const RingsMission = memo(function RingsMission({ input, audio, start, wayMarker, onFrame, onView, onCheckpoint, onComplete }: RingsMissionProps) {
+export const RingsMission = memo(function RingsMission({ input, audio, start, useMarker, wayMarker, onFrame, onView, onCheckpoint, onComplete }: RingsMissionProps) {
   const { camera, gl } = useThree();
   const state = useRef<RingsState>(null!);
   if (!state.current) state.current = createRings(start);
@@ -195,6 +199,8 @@ export const RingsMission = memo(function RingsMission({ input, audio, start, wa
       const label = next && (next.range ? `${next.name}, ${Math.max(0.1, Math.hypot(next.x, next.y, next.z) / 1000).toFixed(1)} km` : next.name);
       way.current.place(wayMarker.current, next && { ...next, label: label! }, false, lens, gl.domElement, dt);
     }
+
+    if (useMarker.current && phase === "berth") placeUseMarker(useMarker.current, { x: relay.x - craft.x + 34, y: relay.y - craft.y - 8, z: relay.z - craft.z }, camera);
 
     const hiss = phase === "drift" ? 0.1 + 0.32 * (1 - now.clarity) : phase === "cross" ? 0.12 + 0.3 * inThroat : 0.05;
     audio.update(input.settings.volume, 0.25, false, thrust * 0.95 + (phase === "berth" ? now.lent * 0.25 : 0), hiss);

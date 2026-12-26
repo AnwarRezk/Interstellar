@@ -401,6 +401,7 @@ export default function App() {
                 input={input}
                 audio={audio}
                 start={ringsStart}
+                useMarker={useMarker}
                 wayMarker={wayMarker}
                 onFrame={onFrame}
                 onView={setView}
@@ -466,10 +467,10 @@ export default function App() {
                 mission === "collection"
                   ? { id: "go", label: "Start", detail: "About five minutes. Every control is explained when you need it.", onSelect: chosen.restart }
                   : mission === "jupiter"
-                    ? { id: "go", label: "Let go", detail: "About three minutes. Pell talks you through all of it.", onSelect: chosen.restart }
+                    ? { id: "go", label: "Let go", detail: "About three minutes. Ultron talks you through all of it.", onSelect: chosen.restart }
                     : mission === "rings"
                       ? { id: "go", label: "Go down", detail: "About five minutes. It's best with sound on.", onSelect: chosen.restart }
-                      : { id: "go", label: "Fly in", detail: "The flight takes about half a minute. Pell talks you through the rest.", onSelect: chosen.restart },
+                      : { id: "go", label: "Fly in", detail: "The flight takes about half a minute. Ultron talks you through the rest.", onSelect: chosen.restart },
                 { id: "back", label: "Not yet", detail: "Back to the title.", onSelect: closePanel }
               ]}
             >
@@ -483,7 +484,7 @@ export default function App() {
                 <div className="briefing">
                   <p>The Godwit can't carry enough fuel to reach Saturn. Jupiter can throw it there.</p>
                   <p>Fall in, skim just above the clouds, and hold the burn at the bottom. Then glide round the dark side and leave towards Saturn.</p>
-                  <p>Jupiter's radiation will knock out your instruments one at a time. When something stops, Pell tells you what to look for instead.</p>
+                  <p>Jupiter's radiation will knock out your instruments one at a time. When something stops, Ultron tells you what to look for instead.</p>
                 </div>
               ) : mission === "rings" ? (
                 <div className="briefing">

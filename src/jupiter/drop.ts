@@ -262,7 +262,7 @@ const smoothstep = (value: number, from: number, to: number) => {
 /** How much a burn is worth here. */
 const worth = ({ ship, heat }: DropState) => between(1 - (ship.y - 950) / 1700, 0.25, 1) * (1 - 0.75 * smoothstep(heat, 0.55, 0.9));
 
-/** Heat, clouds and what Pell has to say about them. Returns false if it ended the run. */
+/** Heat, clouds and what Ultron has to say about them. Returns false if it ended the run. */
 function stepWeather(state: DropState, assist: boolean, dt: number, cues: Cue[]) {
   const { ship } = state;
   const hot = 1 - smoothstep(ship.y, floorHeight, glowFrom);

@@ -1,4 +1,4 @@
-import { pell } from "../guide/cast";
+import { ultron } from "../guide/cast";
 import { Coach, steering, type Hint, type Lesson } from "../guide/Coach";
 import type { InputFrame } from "../input/frame";
 import { tell } from "../mission/mission";
@@ -9,14 +9,14 @@ export const lessons = {
   steer: { id: "steer", control: "look", verb: "Steer", doing: steering, practice: 0.6, line: null }
 } satisfies Record<string, Lesson>;
 
-/** What Pell says when a step is taking a while, a little more plainly each time. */
+/** What Ultron says when a step is taking a while, a little more plainly each time. */
 const help: Partial<Record<Phase, { after: number; text: string; useful: (state: DropState) => boolean }[]>> = {
   fall: [{ after: 19.5, text: "Turn until the marker is in the middle of the picture.", useful: (state) => !state.lined }],
   skim: [{ after: 8, text: "We need the burn, or we won't have the speed for Saturn. Hold it down until I say.", useful: (state) => !state.burning && state.gain < 0.15 }],
   dark: [{ after: 34, text: "Keep the line ahead of us. Storms flash before you reach them, so go round the light.", useful: () => true }]
 };
 
-/** Pell can't see Saturn, but knows where it ought to be. */
+/** Ultron can't see Saturn, but knows where it ought to be. */
 export function whereIsSaturn(state: DropState) {
   const { yaw, pitch } = starOffset(state);
   const across = Math.abs(yaw) > 0.1 ? (yaw > 0 ? "left" : "right") : null;
@@ -49,7 +49,7 @@ export class DropGuide {
     const quiet = state.radio.length === 0;
     const next = help[state.phase]?.[this.helped];
     if (guided && next && quiet && state.phaseTime > next.after) {
-      if (next.useful(state)) tell(state, pell(next.text));
+      if (next.useful(state)) tell(state, ultron(next.text));
       this.helped += 1;
     }
     const wanted = state.phase === "fall" && !state.lined ? [lessons.steer] : [];
@@ -66,7 +66,7 @@ export class DropGuide {
       }
       if (guided && quiet && state.phaseTime > this.nextReckoning) {
         this.nextReckoning = state.phaseTime + 11;
-        tell(state, pell(whereIsSaturn(state)));
+        tell(state, ultron(whereIsSaturn(state)));
       }
     }
     return taught;

@@ -149,12 +149,18 @@ describe("Through the rings", () => {
     expect(listen(3)).toBeLessThan(0.15);
   });
 
-  it("only shows a marker after the tone was found", () => {
+  it("marks the relay for good once the tone was found, and helps out if it isn't", () => {
     const player = new Player(from("drift"));
     player.wait(6);
     expect(waypoint(player.state)).toBeNull();
     player.until((state) => state.fixes > 0, 30);
-    expect(waypoint(player.state)?.name).toBe("Clearest here");
+    expect(waypoint(player.state)?.name).toBe("Relay Three");
+    player.wait(20);
+    expect(waypoint(player.state)).not.toBeNull();
+    const lost = new Player(from("drift"));
+    lost.wait(20);
+    expect(lost.state.fixes).toBe(0);
+    expect(waypoint(lost.state)?.name).toBe("The tone");
   });
 
   it("keeps drifting with the engines off", () => {
@@ -224,6 +230,33 @@ describe("guidance", () => {
     beyond.wait(40);
     expect(beyond.heard.join()).toContain("Keep turning");
     expect(canCall(beyond.state)).toBe(false);
+  });
+
+  it("says which way to turn at the relay and on the way up to the wormhole", () => {
+    const player = new Player(from("drift"));
+    player.wait(5);
+    player.state.ship.yaw = 0;
+    player.step();
+    expect(player.hint).toBe("Turn left");
+    player.state.ship.yaw += toneOffset(player.state).yaw;
+    player.step();
+    expect(player.hint).toBe("Hold it there");
+    const climbing = new Player(from("climb"));
+    climbing.wait(40);
+    expect(climbing.hint).toBe("Turn right, to the wormhole");
+    expect(climbing.heard.join()).toContain("high above the rings");
+    expect(goal(climbing.state)?.title).toBe("Turn to the wormhole");
+    climbing.state.ship.yaw += offset(climbing.state, hole).yaw;
+    climbing.step();
+    expect(climbing.hint).toBe("Nose up, to the wormhole");
+  });
+
+  it("lets the player keep the lamps without waiting", () => {
+    const player = new Player(from("drift"));
+    player.until(canAnswer, 300);
+    player.step({ jump: true });
+    expect(player.state.phase).toBe("climb");
+    expect(player.state.answered).toBe(false);
   });
 
   it("starts a little off the marker, so there is something to put right", () => {

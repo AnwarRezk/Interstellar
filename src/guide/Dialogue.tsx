@@ -38,7 +38,7 @@ export function HintView({ hint, input }: { hint: Hint; input: InputManager }) {
 function Portrait({ speaker }: { speaker: Speaker }) {
   return (
     <svg className="portrait" viewBox="0 0 96 96" aria-hidden="true">
-      {speaker === "Pell" ? (
+      {speaker === "Ultron" ? (
         <>
           <rect width="96" height="96" fill="#17383b" />
           <circle cx="50" cy="45" r="31" fill="#23595a" />

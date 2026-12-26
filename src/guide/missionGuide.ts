@@ -2,17 +2,17 @@ import type { InputFrame } from "../input/frame";
 import { landingSpeed } from "../flight/storm";
 import { ladders } from "../mission/level";
 import { canLand, isIndoors, padDistance, tell, type MissionState, type Phase } from "../mission/mission";
-import { pell } from "./cast";
+import { ultron } from "./cast";
 import { Coach, steering, type Hint, type Lesson } from "./Coach";
 
 const moving = (input: InputFrame) => Math.abs(input.moveX) + Math.abs(input.moveY) > 0.2;
 
 export const missionLessons = {
-  steer: { id: "steer", control: "look", verb: "Steer", doing: steering, practice: 0.5, line: pell("You have the stick. Put her nose on that orange light.") },
-  throttle: { id: "throttle", control: "forward", verb: "Open the throttle", doing: (input) => input.moveY > 0.2, practice: 0.4, line: pell("Long way to go. Give her some throttle.") },
-  brake: { id: "brake", control: "back", verb: "Slow down", doing: (input) => input.moveY < -0.2, practice: 0.4, line: pell("That pad is small and we are not. Bring the speed down.") },
+  steer: { id: "steer", control: "look", verb: "Steer", doing: steering, practice: 0.5, line: ultron("You have the stick. Put her nose on that orange light.") },
+  throttle: { id: "throttle", control: "forward", verb: "Open the throttle", doing: (input) => input.moveY > 0.2, practice: 0.4, line: ultron("Long way to go. Give her some throttle.") },
+  brake: { id: "brake", control: "back", verb: "Slow down", doing: (input) => input.moveY < -0.2, practice: 0.4, line: ultron("That pad is small and we are not. Bring the speed down.") },
   look: { id: "look", control: "look", verb: "Look around", doing: steering, practice: 0.4, line: null },
-  walk: { id: "walk", control: "move", verb: "Walk", doing: moving, practice: 0.5, line: pell("I'll keep her warm. The tie-down is the orange pin right in front of you.") },
+  walk: { id: "walk", control: "move", verb: "Walk", doing: moving, practice: 0.5, line: ultron("I'll keep her warm. The tie-down is the orange pin right in front of you.") },
   recall: { id: "recall", control: "goal", verb: "What was I doing?", doing: (input) => input.goal, practice: 0, line: null },
   hurry: { id: "hurry", control: "boost", verb: "Hold to run", doing: (input) => input.boost && moving(input), practice: 0.6, line: null },
   leap: { id: "leap", control: "jump", verb: "Jump the gap", doing: (input) => input.jump, practice: 0, line: null }
@@ -20,7 +20,7 @@ export const missionLessons = {
 
 const outOnDeck = (state: MissionState) => state.character.y > -1;
 
-/** What Pell says when the player has been on a step for a while, a little more plainly each time. */
+/** What Ultron says when the player has been on a step for a while, a little more plainly each time. */
 const help: Partial<Record<Phase, { after: number; text: string; useful?: (state: MissionState) => boolean }[]>> = {
   approach: [
     { after: 40, text: "Follow the orange light. It's the only thing out here that isn't water." },
@@ -77,7 +77,7 @@ export class MissionGuide {
     const quiet = state.radio.length === 0;
     const next = help[state.phase]?.[this.helped];
     if (guided && next && quiet && state.phaseTime > next.after) {
-      if (!next.useful || next.useful(state)) tell(state, pell(next.text));
+      if (!next.useful || next.useful(state)) tell(state, ultron(next.text));
       this.helped += 1;
     }
     const urgent = state.phase === "escape" || state.phase === "secure";

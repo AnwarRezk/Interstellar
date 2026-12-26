@@ -86,7 +86,7 @@ export function SettingsPanel({ settings, onChange, onBack }: SettingsPanelProps
             id: "guide",
             label: "Guidance",
             value: guided ? "Guided" : "Explorer",
-            detail: guided ? "Pell points the way, and the next step glows." : "No glow and no pointers. Read the signs and find your own way.",
+            detail: guided ? "Ultron points the way, and the next step glows." : "No glow and no pointers. Read the signs and find your own way.",
             onAdjust: () => set("guide", guided ? "explorer" : "guided")
           },
           toggle("flightAssist", "Flight assist", "Levels the ship, softens the wind and slows you near the pad."),

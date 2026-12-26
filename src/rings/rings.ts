@@ -40,6 +40,12 @@ export interface RingsState {
   fixes: number;
   /** Whether the tone has been heard at all yet. */
   silent: boolean;
+  /** Seconds spent listening before the first fix. */
+  listened: number;
+  /** Fast enough to drift on without the engines. */
+  coasting: boolean;
+  /** The nose has been on the wormhole during the climb. */
+  lined: boolean;
   bumps: number;
   /** How much of its power the ship has lent, from 0 to 1. */
   lent: number;
@@ -67,6 +73,8 @@ export const toneEvery = 2.1;
 export const fixSeconds = 13;
 /** How far off the tone the nose may be to count as on it. */
 export const toneWindow = 0.17;
+/** Seconds of listening before the marker helps. */
+const markerAfter = 8;
 const nearRange = 600;
 const berthRange = 190;
 const lendSeconds = 4.5;
@@ -148,6 +156,9 @@ export function createRings(from: RingsSnapshot = { checkpoint: "arrive", elapse
     fix: 0,
     fixes: 0,
     silent: false,
+    listened: 0,
+    coasting: false,
+    lined: false,
     bumps: from.bumps ?? 0,
     lent: 0,
     answered: checkpoint === "climb" || checkpoint === "beyond" ? (from.answered ?? false) : null,
@@ -377,6 +388,8 @@ function stepDrift(state: RingsState, assist: boolean, dt: number, cues: Cue[]) 
     cues.push("done");
     interrupt(state, lines.fix);
   }
+  if (state.silent && !state.fixes) state.listened += dt;
+  state.coasting = speed(state) > (state.coasting ? 40 : 72);
   if (!meetIce(state, assist, dt, cues)) return;
   const far = away(ship, relay);
   const leaving = (ship.vx * (ship.x - relay.x) + ship.vz * (ship.z - relay.z)) / far;
@@ -389,7 +402,7 @@ function stepDrift(state: RingsState, assist: boolean, dt: number, cues: Cue[]) 
     if (leaving > 25 && !state.burning) {
       say(state, lines.lost);
       state.remark = 16;
-    } else if (state.burning && state.fix <= 0 && state.phaseTime > 12) {
+    } else if (state.burning && !state.fixes && state.phaseTime > 12) {
       say(state, lines.loud);
       state.remark = 16;
     }
@@ -413,7 +426,7 @@ function stepNear(state: RingsState, assist: boolean, dt: number, cues: Cue[]) {
   interrupt(state, lines.berth);
 }
 
-/** Pell holds the ship beside the relay, nose towards it. */
+/** Ultron holds the ship beside the relay, nose towards it. */
 function holdStill(state: RingsState, dt: number) {
   const { ship } = state;
   const pull = 0.5;
@@ -457,7 +470,7 @@ function stepChoice(state: RingsState, input: InputFrame, dt: number, cues: Cue[
   holdStill(state, dt);
   const { phaseTime } = state;
   if (phaseTime >= choiceOpens && phaseTime - dt < choiceOpens) say(state, lines.choice);
-  if (!canAnswer(state) || !(input.interact || phaseTime > choiceCloses)) return;
+  if (!canAnswer(state) || !(input.interact || input.jump || phaseTime > choiceCloses)) return;
   state.answered = input.interact;
   enter(state, "climb");
   if (state.answered) {
@@ -473,6 +486,8 @@ function stepClimb(state: RingsState, dt: number, cues: Cue[]) {
   const lit = Math.min(lampCount, Math.floor(phaseTime / 0.8));
   if (lit > state.lit) cues.push("use");
   state.lit = lit;
+  const off = offset(state, hole);
+  state.lined ||= Math.hypot(off.yaw, off.pitch) < 0.35;
   if (state.checkpoint === "climb" && phaseTime >= 15 && phaseTime - dt < 15) say(state, lines.first);
   const far = away(ship, hole);
   if (far > 10000) {
@@ -597,14 +612,16 @@ export function goal(state: RingsState): Goal | null {
     case "drift":
       if (!state.silent) return { title: "Let go of the burn", detail: "The relay is too faint to hear over the engines." };
       if (!state.fixes) return { title: "Turn towards the tone", detail: "The circle is brightest on the side it comes from. Turn that way until all of it is bright." };
-      return { title: "Drift to the relay", detail: "Push towards the tone, let go, and listen again. Go round the ice." };
+      if (!state.coasting) return { title: "Push towards the relay", detail: "Put the nose on the marker, and hold the burn until we're moving." };
+      return { title: "Drift to the relay", detail: "Let go of the burn. Keep the marker in the middle, and steer round the ice." };
     case "near":
-      return { title: "Drift up to the relay", detail: "It's the small lamp in the clear space. Slow down as you get close." };
+      return { title: "Drift up to the relay", detail: "Steer for the marker, on the small blinking lamp. The ship docks by itself." };
     case "berth":
-      return { title: "Lend the relay your power", detail: "Hold on until it can stand by itself." };
+      return { title: "Lend the relay your power", detail: "Hold the switch down until all its lamps are on." };
     case "choice":
-      return canAnswer(state) ? { title: "Answer them, or keep your lamps", detail: "Answering takes the charge. Do nothing to keep it." } : null;
+      return canAnswer(state) ? { title: "Answer them, or keep your lamps", detail: "If you answer, they'll know you're coming, but you cross with your lamps out. Either way, the wormhole is next." } : null;
     case "climb":
+      if (!state.lined) return { title: "Turn to the wormhole", detail: "It's the small ball high above the rings. The relay's lamps lead to it." };
       return { title: "Follow the lamps", detail: "Hold the burn. They lead up out of the rings, to the wormhole." };
     case "cross":
       return { title: "Hold the middle", detail: "Keep the nose on the centre of the ball." };
@@ -621,27 +638,25 @@ export interface Waypoint extends Place {
   range: boolean;
 }
 
+/** Straight behind, an arrow could point anywhere, so it points to the side to turn to. */
+function turnTo({ ship }: RingsState, yaw: number, there: Waypoint): Waypoint {
+  if (Math.abs(yaw) < 1.7) return there;
+  const side = noseWay({ yaw: ship.yaw + Math.sign(yaw) * 1.5, pitch: 0 });
+  return { x: side.x * 2000, y: side.y * 2000, z: side.z * 2000, name: there.name, range: false };
+}
+
 /** Where to go next, compared with the ship. */
 export function waypoint(state: RingsState): Waypoint | null {
   const { ship, phase } = state;
   const to = (place: Place, name: string, range: boolean) => ({ x: place.x - ship.x, y: place.y - ship.y, z: place.z - ship.z, name, range });
   if (phase === "arrive") return to({ x: 0, y: 0, z: 0 }, "Way in", true);
   if (phase === "drift") {
-    // Only a direction. How far it is, nobody can hear.
-    if (state.fix <= 0) return null;
-    const far = away(ship, relay);
-    return { x: ((relay.x - ship.x) / far) * 900, y: ((relay.y - ship.y) / far) * 900, z: ((relay.z - ship.z) / far) * 900, name: "Clearest here", range: false };
+    // First a chance to find it by ear. Once it has been heard clearly, the marker stays.
+    if (!state.fixes && state.listened < markerAfter) return null;
+    return turnTo(state, toneOffset(state).yaw, to(relay, state.fixes ? "Relay Three" : "The tone", state.fixes > 0));
   }
   if (phase === "near") return to(relay, "Relay Three", true);
-  if (phase === "climb") return to(hole, "Wormhole", true);
-  if (phase === "beyond") {
-    const { yaw } = holeOffset(state);
-    if (Math.abs(yaw) > 1.7) {
-      // Straight behind, an arrow could point anywhere, so it points to the side to turn to.
-      const side = noseWay({ yaw: ship.yaw + Math.sign(yaw) * 1.5, pitch: 0 });
-      return { x: side.x * 2000, y: side.y * 2000, z: side.z * 2000, name: "Home", range: false };
-    }
-    return { x: state.axis.x * 2000, y: state.axis.y * 2000, z: state.axis.z * 2000, name: "Home", range: false };
-  }
+  if (phase === "climb") return turnTo(state, offset(state, hole).yaw, to(hole, "Wormhole", true));
+  if (phase === "beyond") return turnTo(state, holeOffset(state).yaw, { x: state.axis.x * 2000, y: state.axis.y * 2000, z: state.axis.z * 2000, name: "Home", range: false });
   return null;
 }
