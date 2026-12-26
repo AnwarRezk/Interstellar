@@ -22,10 +22,10 @@ const file = {
 };
 
 export const pieces: Record<PieceName, Piece> = {
-  quay: { files: [file.quay], round: 48, next: ["air"] },
-  air: { files: [file.air, file.airClimb], round: 41.28, next: ["quiet", "orbit"] },
+  quay: { files: [file.quay], round: 64, next: ["air"] },
+  air: { files: [file.air, file.airClimb], round: 48, next: ["quiet", "orbit"] },
   quiet: { files: [file.quiet], round: null, next: ["orbit"] },
-  orbit: { files: [file.orbit, file.orbitLine], round: 60, next: ["awayHome", "awayShort"] },
+  orbit: { files: [file.orbit, file.orbitLine], round: 72, next: ["awayHome", "awayShort"] },
   awayHome: { files: [file.awayHome], round: null, next: [] },
   awayShort: { files: [file.awayShort], round: null, next: [] }
 };

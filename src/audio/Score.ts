@@ -54,7 +54,7 @@ export class Score {
     } else if (round !== null && now > this.playing.next - 1) {
       this.startRound(0);
     }
-    this.playing.gains[1]?.gain.setTargetAtTime(layer, now, 0.7);
+    this.playing.gains[1]?.gain.setTargetAtTime(layer, now, 1.4);
   }
 
   /** Stops at once, for leaving a mission. */

@@ -9,23 +9,23 @@ export function musicFor({ phase, sackSaved }: Pick<CollectionState, "phase" | "
       return { piece: "quay", layer: 0, leave: 1 };
     case "liftoff":
     case "channel":
-      return { piece: "air", layer: 0, leave: 2.5 };
+      return { piece: "air", layer: 0, leave: 5 };
     case "climb":
-      return { piece: "air", layer: 1, leave: 2.5 };
+      return { piece: "air", layer: 1, leave: 5 };
     case "quiet":
       // The engines stop and the music stops with them.
       return { piece: "quiet", layer: 0, leave: 0.35 };
     case "find":
     case "choose":
-      return { piece: "orbit", layer: 0, leave: 4 };
+      return { piece: "orbit", layer: 0, leave: 6 };
     case "hold":
     case "throw":
     case "pull":
     case "stow":
-      return { piece: "orbit", layer: 1, leave: 4 };
+      return { piece: "orbit", layer: 1, leave: 6 };
     case "burn":
     case "complete":
-      return { piece: sackSaved ? "awayHome" : "awayShort", layer: 0, leave: 1.6 };
+      return { piece: sackSaved ? "awayHome" : "awayShort", layer: 0, leave: 3.5 };
     case "failed":
       return silence;
   }
