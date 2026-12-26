@@ -60,7 +60,17 @@ export const bridge = { y: -46, z0: 5, z1: 8, from: -8, to: -58, gapFrom: -31.8,
 export const slabY = -49;
 export const hatch = { x0: -41.2, x1: -40, z0: -184.8, z1: -183.2 };
 export const room = { x0: -49, x1: -40, z0: -190, z1: -178 };
-export const lift = { x: -40, z: -200, half: 1.3 };
+/** Where the keeper sleeps: a room of its own, through a short passage. Three pods stand against its far wall. */
+export const sleepRoom = { x0: -49, x1: -40, z0: -174, z1: -166 };
+export const passage = { x0: -43.3, x1: -41.3 };
+export const pods = { xs: [-46.9, -44.5, -42.1], sleeper: 1, front: -167.1 };
+/** The part of the base that stands out of the ice: long huts lying north and south, sunk to their windows. */
+export const huts = [
+  { x: -45.8, z0: -190.5, z1: -179, radius: 2.7 },
+  { x: -46, z0: -175.5, z1: -161, radius: 2.7 },
+  { x: -32.6, z0: -178, z1: -158, radius: 3.1 }
+];
+export const lift = { x: -40, z: -200, half: 1.8 };
 
 export const solids: Box[] = [
   // The rim, and the edges of the part that can be walked on
@@ -127,6 +137,7 @@ export const solids: Box[] = [
   wall("floor-wall-east", [-31, -30.5], [floorY, -104], [-216, -128]),
   wall("floor-end-south", [-49, -31], [floorY, -104], [-136, -135.5]),
   wall("floor-end-north", [-49, -31], [floorY, -104], [-208, -207.5]),
+  ...huts.map(({ x, z0, z1, radius }, index) => wall(`hut-${index}`, [x - radius, x + radius], [floorY, floorY + 4], [z0, z1])),
   wall("mast", [-35.6, -34.4], [floorY, -100], [-186.6, -185.4]),
 
   // Relay Five
@@ -134,11 +145,20 @@ export const solids: Box[] = [
   wall("room-west", [room.x0 - 0.3, room.x0], [roomFloor, roomTop], [room.z0, room.z1]),
   wall("room-east", [room.x1, room.x1 + 0.3], [roomFloor, roomTop], [room.z0, room.z1]),
   wall("room-north", [room.x0, room.x1], [roomFloor, roomTop], [room.z0 - 0.3, room.z0]),
-  wall("room-south", [room.x0, room.x1], [roomFloor, roomTop], [room.z1, room.z1 + 0.3]),
+  wall("room-south-w", [room.x0, passage.x0], [roomFloor, roomTop], [room.z1, sleepRoom.z0]),
+  wall("room-south-e", [passage.x1, room.x1], [roomFloor, roomTop], [room.z1, sleepRoom.z0]),
+  wall("sleep-floor", [sleepRoom.x0, sleepRoom.x1], [roomFloor - 0.4, roomFloor], [room.z1, sleepRoom.z1]),
+  wall("sleep-west", [sleepRoom.x0 - 0.3, sleepRoom.x0], [roomFloor, roomTop], [sleepRoom.z0, sleepRoom.z1]),
+  wall("sleep-east", [sleepRoom.x1, sleepRoom.x1 + 0.3], [roomFloor, roomTop], [sleepRoom.z0, sleepRoom.z1]),
+  wall("sleep-pods", [sleepRoom.x0, sleepRoom.x1], [roomFloor, roomTop], [pods.front - 0.75, sleepRoom.z1]),
+  wall("sleep-bunk", [sleepRoom.x0, sleepRoom.x0 + 1], [roomFloor, roomFloor + 0.7], [-173.6, -171.4]),
+  wall("sleep-table", [-41, sleepRoom.x1], [roomFloor, roomFloor + 0.8], [-172.4, -170.6]),
   wall("relay-cabinet", [room.x0, room.x0 + 0.9], [roomFloor, roomFloor + 2.2], [-186.2, -181.8]),
-  wall("relay-desk", [-46, -43.4], [roomFloor, roomFloor + 0.85], [room.z0, room.z0 + 0.9]),
-  wall("relay-bunk", [-46.4, -44.2], [roomFloor, roomFloor + 0.7], [room.z1 - 1, room.z1])
+  wall("relay-desk", [-46, -43.4], [roomFloor, roomFloor + 0.85], [room.z0, room.z0 + 0.9])
 ];
+
+/** Shut until the relay has power and the log has been read. */
+export const sleepDoor = wall("sleep-door", [passage.x0, passage.x1], [roomFloor, roomTop], [room.z1, room.z1 + 0.3]);
 
 export const ladders: Ladder[] = [
   { min: [-5, -32, -58], max: [-4, -21.4, -56.4], facing: 1 },
@@ -155,7 +175,7 @@ export function solidsNear(x: number, y: number, z: number) {
 }
 
 export type HeaterId = "heater1" | "heater2" | "heater3";
-export type SpotId = "battery" | HeaterId | "panel" | "sockets" | "log" | "send" | "lift";
+export type SpotId = "battery" | HeaterId | "panel" | "sockets" | "log" | "glass" | "unlock" | "send" | "lift";
 
 export const heaterIds: HeaterId[] = ["heater1", "heater2", "heater3"];
 
@@ -167,6 +187,8 @@ export const spots: Record<SpotId, { position: Vec; label: string }> = {
   panel: { position: [room.x0 + 1, roomFloor + 1.3, -184], label: "Hold to thaw the relay" },
   sockets: { position: [room.x0 + 1, roomFloor + 1.3, -184], label: "Hold to give it three cells" },
   log: { position: [-44.7, roomFloor + 1.1, room.z0 + 0.8], label: "Read the keeper's log" },
+  glass: { position: [pods.xs[pods.sleeper], roomFloor + 1.45, pods.front], label: "Hold to clear the glass" },
+  unlock: { position: [pods.xs[pods.sleeper], roomFloor + 1.45, pods.front], label: "Hold to unlock the pod" },
   send: { position: [-44.7, roomFloor + 1.1, room.z0 + 0.8], label: "Hold to send the log" },
   lift: { position: [lift.x + 0.9, floorY + 1.2, lift.z], label: "Ride the lift" }
 };
@@ -216,6 +238,20 @@ export const stops: { at: Vec; name: string; near?: number }[] = [
   { at: [-60, -66, -51], name: "Frozen fall" },
   { at: [-41, floorY, -147], name: "Third heater" },
   { at: [-40.6, floorY, -183.9], name: "Hatch" }
+];
+
+/** The way the keeper walks once awake: out of the pod, along the passage, up the ladder and into the lift. */
+export const keeperPath: Vec[] = [
+  [pods.xs[pods.sleeper], roomFloor, -166.6],
+  [-43.7, roomFloor, -168.3],
+  [-42.3, roomFloor, -172],
+  [-42.3, roomFloor, -180],
+  [-40.7, roomFloor, -183.6],
+  [-40.5, roomFloor, -184],
+  [-40.5, floorY, -184],
+  [-41.6, floorY, -186.5],
+  [-41, floorY, -196],
+  [lift.x - 1.2, floorY, lift.z - 0.95]
 ];
 
 /** Whether someone is on the ledge under the gap. */

@@ -91,7 +91,7 @@ export const CanyonMission = memo(function CanyonMission({ input, audio, start, 
   const sent = useRef("");
   const settled = useRef(false);
   const [engines, setEngines] = useState(0);
-  const colours = useMemo(() => ({ day: new THREE.Color("#9fb6cf"), dark: new THREE.Color("#2b4866"), ground: new THREE.Color("#5f7486"), deep: new THREE.Color("#0d2336") }), []);
+  const colours = useMemo(() => ({ day: new THREE.Color("#c3c8cd"), dark: new THREE.Color("#6f767d"), ground: new THREE.Color("#8d9398"), deep: new THREE.Color("#454b50") }), []);
 
   useEffect(() => {
     iceUniforms.wake.value = 0;
@@ -207,7 +207,7 @@ export const CanyonMission = memo(function CanyonMission({ input, audio, start, 
       torch.current.position.copy(camera.position);
       torchAim.position.copy(camera.position).addScaledVector(u.torchWay.value, 10);
       torchAim.updateMatrixWorld();
-      torch.current.intensity = u.torchOn.value * (onLadder(now) ? 5 : inside ? (relayAwake(now) ? 8 : 20) : 60);
+      torch.current.intensity = u.torchOn.value * (onLadder(now) ? 2 : inside ? (relayAwake(now) ? 8 : 20) : 60);
     }
     const down = inside ? 1 : Math.min(1, Math.max(0, -camera.position.y / 80));
     const lamps = Math.min(1, now.wake / 260);
@@ -215,7 +215,7 @@ export const CanyonMission = memo(function CanyonMission({ input, audio, start, 
     if (skyLight.current) {
       skyLight.current.color.copy(colours.day).lerp(colours.dark, Math.max(night, down));
       skyLight.current.groundColor.copy(colours.ground).lerp(colours.deep, Math.max(night, down));
-      skyLight.current.intensity = inside ? 0.9 : 1.5 - down * 0.8 + lamps * 1.1;
+      skyLight.current.intensity = inside ? 0.7 : 1.6 - down * 0.5 + lamps * 1.1;
     }
 
     const spot = spotInReach(now);
@@ -246,7 +246,7 @@ export const CanyonMission = memo(function CanyonMission({ input, audio, start, 
   return (
     <>
       <hemisphereLight ref={skyLight} />
-      <directionalLight ref={sunLight} color="#ffc48c" position={iceUniforms.sunWay.value.clone().multiplyScalar(90)} />
+      <directionalLight ref={sunLight} color="#fff0dc" position={iceUniforms.sunWay.value.clone().multiplyScalar(90)} />
       <spotLight ref={torch} color="#fff2dc" angle={0.62} penumbra={0.75} distance={60} decay={1.7} target={torchAim} />
       <primitive object={torchAim} />
       <Suspense fallback={null}>

@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { pieces } from "../audio/pieces";
 import { idleInput, type InputFrame } from "../input/frame";
 import { canyonLight } from "./shape";
-import { createCanyon, goal, isOnFoot, relayCells, spotInReach, startingCells, stepCanyon, waypoint, type CanyonState, type Checkpoint, type Phase } from "./canyon";
+import { createCanyon, goal, isOnFoot, keeperPlace, relayCells, spotInReach, startingCells, stepCanyon, waypoint, type CanyonState, type Checkpoint, type Phase } from "./canyon";
 import { CanyonGuide } from "./guide";
 import { musicFor } from "./music";
-import { bridge, chuteAt, chuteLength, floorY, heaterIds, onSlab, solids, type SpotId } from "./path";
+import { bridge, chuteAt, chuteLength, floorY, heaterIds, lift, onSlab, solids, type SpotId } from "./path";
 import { parseSave } from "./save";
 import { wallX } from "./shape";
 
@@ -53,7 +53,7 @@ class Player {
       if (heaters && state.cells > relayCells) return this.step({ interact: true, interactHeld: true });
     } else if (spot === "send") {
       if (send) return this.step({ interact: state.sending === 0 && !state.said.has("sending"), interactHeld: true });
-    } else if (spot) return this.step({ interact: spot !== "panel" && spot !== "sockets", interactHeld: true });
+    } else if (spot) return this.step({ interact: spot === "battery" || spot === "log" || spot === "lift", interactHeld: true });
 
     const { character } = state;
     let to = waypoint(state);
@@ -64,7 +64,7 @@ class Player {
     if (near("heater1", -1, -60.6, -22) && state.stop < 3) to = { ...to, x: -1.4, z: -60 };
     if (near("heater2", -60.9, 10.6, -46)) to = { ...to, x: -60.9, z: 10 };
     if (near("heater3", -46.8, -148, floorY)) to = { ...to, x: -46.4, z: -148 };
-    if (state.phase === "log" && state.logRead && send && !state.sent) to = { ...to, x: -44.7, z: -189 };
+    if (state.phase === "leave" && state.said.has("asked") && character.z < -179 && send && !state.sent) to = { ...to, x: -44.7, z: -189 };
     const wanted = Math.atan2(character.x - to.x, character.z - to.z);
     const off = turn(character.yaw, wanted);
     this.step({
@@ -90,13 +90,13 @@ describe("All well", () => {
   it("can be finished by doing only what the screen asks", () => {
     const player = new Player(createCanyon());
     player.until(over, 600);
-    expect(player.phases).toEqual(["arrive", "battery", "descend", "slide", "floor", "thaw", "power", "log", "out", "ride", "above", "complete"]);
+    expect(player.phases).toEqual(["arrive", "battery", "descend", "slide", "floor", "thaw", "power", "log", "wake", "leave", "out", "ride", "above", "complete"]);
     expect(player.state.cells).toBe(startingCells - relayCells - heaterIds.length);
     expect(player.state.sent).toBe(false);
     console.info(`Straight run: ${player.state.elapsed.toFixed(0)} s, coldest ${player.coldest.toFixed(2)}`);
   });
 
-  it("sends the log from a saved cell without taking the suit's heat", () => {
+  it("wakes the keeper with a saved cell, without taking the suit's heat", () => {
     const player = new Player(createCanyon(), { heaters: false, send: true });
     player.until(over, 600);
     expect(player.state.sent).toBe(true);
@@ -104,12 +104,30 @@ describe("All well", () => {
     expect(player.heard.join()).toContain("I read it twice");
   });
 
-  it("makes the ride cold for someone who spent every spare cell and still sends the log", () => {
+  it("makes the ride cold for someone who spent every spare cell and still wakes the keeper", () => {
     const player = new Player(createCanyon(), { send: true });
     player.until(over, 600);
     expect(player.state.suitCold).toBe(true);
     expect(player.state.warmth).toBeLessThan(0.3);
-    expect(player.heard.join()).toContain("it takes your suit's heat");
+    expect(player.heard.join()).toContain("all we have left is your suit's");
+  });
+
+  it("keeps the sleep room shut until the log has been read", () => {
+    const state = createCanyon({ checkpoint: "awake", elapsed: 0 });
+    Object.assign(state.character, { x: -42.3, z: -180, yaw: Math.PI });
+    for (let time = 0; time < 4; time += dt) stepCanyon(state, { ...idleInput, moveY: 1 }, { assist: true }, dt);
+    expect(state.character.z).toBeLessThan(-178);
+  });
+
+  it("brings the keeper up in the lift, however fast the player leaves", () => {
+    [true, false].forEach((send) => {
+      const player = new Player(createCanyon({ checkpoint: "awake", elapsed: 0 }), { send });
+      player.until((state) => state.phase === "ride", 200);
+      player.step();
+      const { x, y, z } = keeperPlace(player.state);
+      expect(Math.hypot(x - lift.x, z - lift.z)).toBeLessThan(lift.half);
+      expect(y).toBeCloseTo(player.state.character.y, 1);
+    });
   });
 
   it("catches whoever misses the gap, and leads them back up", () => {
@@ -170,7 +188,7 @@ describe("All well", () => {
       player.follow();
       if (!isOnFoot(player.state.phase)) continue;
       expect(goal(player.state)).not.toBeNull();
-      if (player.state.radio[0]?.line.speaker !== "The keeper") expect(waypoint(player.state)).not.toBeNull();
+      if (player.state.radio[0]?.line.speaker !== "The keeper" && !(player.state.phase === "leave" && !player.state.said.has("asked"))) expect(waypoint(player.state)).not.toBeNull();
     }
   });
 });

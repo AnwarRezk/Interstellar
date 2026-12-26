@@ -1,4 +1,4 @@
-export type Speaker = "Ultron" | "Okafor" | "You" | "Station" | "Relay Three" | "Relay Five" | "The keeper" | "Someone";
+export type Speaker = "Ultron" | "Okafor" | "You" | "Station" | "Relay Three" | "Relay Five" | "The keeper" | "Abara" | "Someone";
 
 export interface Line {
   speaker: Speaker;
@@ -19,6 +19,7 @@ export const roles: Record<Speaker, string> = {
   "Relay Three": "Saturn's rings",
   "Relay Five": "Mann's planet",
   "The keeper": "Log, eleven years old",
+  Abara: "Keeper of Relay Five",
   Someone: "Message from beyond the wormhole"
 };
 

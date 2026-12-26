@@ -118,7 +118,7 @@ Land on a failing relay station on Miller's planet, get it running, and leave be
 
 ## All well
 
-The fifth mission, on Mann's planet: climb down an ice canyon with one battery of six cells, wake the relay buried at the bottom, and ride up while the canyon lights up. The relay needs three cells. The others can go into the heaters along the way, or into sending the keeper's true log. The rules are in `src/canyon/canyon.ts`, the path and everything solid in `src/canyon/path.ts`, and the walls, the plain and the lamps in `src/canyon/shape.ts`. The ice is one shader (`src/canyon/ice.ts`) that works out the evening sun, the torch, the heaters and the keeper's lamps from the position alone. Shapes are simple and the music is borrowed from the earlier missions for now.
+The fifth mission, on Mann's planet: climb down an ice canyon with one battery of six cells, wake Relay Five, the base buried at the bottom, and bring up Abara, its keeper, who has slept there for eleven years. The relay needs three cells. The others can go into the heaters along the way, but the sleep pod needs a cell as well, or it takes the suit's heat. At the end the player can send the keeper's true log, or leave it. The rules are in `src/canyon/canyon.ts`, the path and everything solid in `src/canyon/path.ts`, and the walls, the mountains, the frozen clouds and the lamps in `src/canyon/shape.ts`. The ice is one shader (`src/canyon/ice.ts`) that works out the evening sun, the torch, the heaters and the keeper's lamps from the position alone. Shapes are simple and the music is borrowed from the earlier missions for now.
 
 ## Ship Model
 

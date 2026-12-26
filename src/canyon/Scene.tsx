@@ -5,10 +5,10 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import gargantuaUrl from "../assets/gargantua.jpg";
 import { Pile, type Part, type Vec } from "../mission/pile";
 import { wornMetal } from "../mission/wornMetal";
-import { liftHeight, relayCells, startingCells, type CanyonState } from "./canyon";
+import { inRoom, keeperPlace, lidSeconds, liftHeight, relayAwake, relayCells, startingCells, type CanyonState } from "./canyon";
 import { iceUniforms, makeIceMaterial, makeLampMaterial, makeSkyMaterial } from "./ice";
-import { bridge, chuteAt, flights, floorY, hatch, heaterIds, ladders, lift, room, roomFloor, roomTop, shipAt, solids, spots } from "./path";
-import { bend, lampPlaces, plainY, wallHeights, wallX } from "./shape";
+import { bridge, chuteAt, flights, floorY, hatch, heaterIds, huts, ladders, lift, passage, pods, room, roomFloor, roomTop, shipAt, sleepRoom, solids, spots } from "./path";
+import { bend, cloudReach, clouds, lampPlaces, plainY, wallHeights, wallX } from "./shape";
 
 type Live = React.RefObject<CanyonState>;
 
@@ -38,7 +38,8 @@ function grid(columns: Vec[][]) {
   return geometry;
 }
 
-const plainSteps = [1.5, 6, 14, 26, 45, 75, 130, 220, 380, 650, 1100, 1900, 3200];
+/** Close together near the rim, and close enough far away for a ridge to stay sharp. */
+const plainSteps = [1.5, 6, 14, 26, 45, ...Array.from({ length: 34 }, (_, index) => 62 * 1.125 ** index)];
 
 /** Both walls with the plain above them, and the floor. */
 function buildCanyon() {
@@ -101,9 +102,25 @@ function buildLedges() {
   return [joined, chute];
 }
 
+function buildClouds() {
+  const pieces = clouds.map(({ at, size }, index) => {
+    const geometry = new THREE.IcosahedronGeometry(1, 26);
+    const { position } = geometry.attributes;
+    for (let i = 0; i < position.count; i += 1) {
+      const [x, y, z] = [position.getX(i), position.getY(i), position.getZ(i)];
+      const { reach, drop } = cloudReach(x, y, z, index * 5.3);
+      position.setXYZ(i, at[0] + x * reach * size[0], at[1] + (y * reach * (y < 0 ? 0.4 : 1) - drop) * size[1], at[2] + z * reach * size[2]);
+    }
+    geometry.deleteAttribute("uv");
+    geometry.deleteAttribute("normal");
+    return geometry;
+  });
+  return mergeGeometries(pieces)!;
+}
+
 function Ice() {
   const material = useMemo(makeIceMaterial, []);
-  const pieces = useMemo(() => [...buildCanyon(), ...buildLedges()], []);
+  const pieces = useMemo(() => [...buildCanyon(), ...buildLedges(), buildClouds()], []);
   useEffect(
     () => () => {
       material.dispose();
@@ -229,7 +246,11 @@ function buildMetal() {
   pile.box("room", [x1, roomFloor, z0], [x1 + 0.1, roomTop, hatch.z0]);
   pile.box("room", [x1, roomFloor, hatch.z1], [x1 + 0.1, roomTop, z1]);
   pile.box("room", [x0, roomFloor, z0 - 0.2], [x1, roomTop, z0]);
-  pile.box("room", [x0, roomFloor, z1], [x1, roomTop, z1 + 0.2]);
+  pile.box("room", [x0, roomFloor, z1], [passage.x0, roomTop, z1 + 0.2]);
+  pile.box("room", [passage.x1, roomFloor, z1], [x1, roomTop, z1 + 0.2]);
+  pile.box("door", [passage.x0 - 0.12, roomFloor, z1 - 0.06], [passage.x0, roomFloor + 2.4, z1 + 0.26]);
+  pile.box("door", [passage.x1, roomFloor, z1 - 0.06], [passage.x1 + 0.12, roomFloor + 2.4, z1 + 0.26]);
+  pile.box("room", [passage.x0, roomFloor + 2.4, z1], [passage.x1, roomTop, sleepRoom.z0]);
   pile.box("room", [x0, roomTop, z0], [hatch.x0, roomTop + 0.1, z1]);
   pile.box("room", [hatch.x0, roomTop, z0], [x1, roomTop + 0.1, hatch.z0]);
   pile.box("room", [hatch.x0, roomTop, hatch.z1], [x1, roomTop + 0.1, z1]);
@@ -238,8 +259,8 @@ function buildMetal() {
   pile.box("machine", [-46, roomFloor + 0.75, z0], [-43.4, roomFloor + 0.85, z0 + 0.9]);
   [-45.9, -43.5].forEach((x) => pile.box("steel", [x - 0.04, roomFloor, z0 + 0.1], [x + 0.04, roomFloor + 0.75, z0 + 0.8]));
   pile.box("paper", [-44.95, roomFloor + 0.86, z0 + 0.35], [-44.45, roomFloor + 0.9, z0 + 0.7]);
-  pile.box("fitting", [-46.4, roomFloor, z1 - 1], [-44.2, roomFloor + 0.45, z1]);
-  pile.box("blanket", [-46.35, roomFloor + 0.45, z1 - 0.98], [-44.25, roomFloor + 0.7, z1]);
+  buildSleepRoom(pile);
+  buildBase(pile);
 
   // Heaters: a squat stove with a grille
   heaterIds.forEach((id) => {
@@ -258,6 +279,84 @@ function buildMetal() {
     pile.bar("steel", [x, -2, lift.z + 2.2], [x, 9.4, lift.z], 0.16);
   });
   return pile.join();
+}
+
+/** The passage and the room where the keeper sleeps, with the things of somebody who lived here alone. */
+function buildSleepRoom(pile: Pile) {
+  const { x0, x1, z0, z1 } = sleepRoom;
+  const start = room.z1;
+  pile.box("deck", [passage.x0, roomFloor - 0.2, start], [passage.x1, roomFloor, z0]);
+  pile.box("room", [passage.x0 - 0.1, roomFloor, start], [passage.x0, roomTop, z0]);
+  pile.box("room", [passage.x1, roomFloor, start], [passage.x1 + 0.1, roomTop, z0]);
+  pile.box("deck", [x0, roomFloor - 0.2, z0], [x1, roomFloor, z1]);
+  pile.box("room", [x0 - 0.2, roomFloor, z0], [x0, roomTop, z1]);
+  pile.box("room", [x1, roomFloor, z0], [x1 + 0.2, roomTop, z1]);
+  pile.box("room", [x0, roomFloor, z1], [x1, roomTop, z1 + 0.2]);
+  pile.box("room", [x0, roomTop, z0], [x1, roomTop + 0.1, z1]);
+  pile.box("room", [x0, roomFloor, z0 - 0.2], [passage.x0, roomTop, z0]);
+  pile.box("room", [passage.x1, roomFloor, z0 - 0.2], [x1, roomTop, z0]);
+  [-48, -45.7, -43.3, -41].forEach((x) => pile.bar("steel", [x, roomTop - 0.12, z0], [x, roomTop - 0.12, z1], 0.05));
+
+  // Bunk, table, and a chair pushed back
+  pile.box("fitting", [x0, roomFloor, -173.6], [x0 + 1, roomFloor + 0.45, -171.4]);
+  pile.box("blanket", [x0, roomFloor + 0.45, -173.55], [x0 + 0.98, roomFloor + 0.68, -171.9]);
+  pile.box("paper", [x0 + 0.1, roomFloor + 0.45, -171.85], [x0 + 0.9, roomFloor + 0.62, -171.45]);
+  pile.box("machine", [-41, roomFloor + 0.72, -172.4], [x1, roomFloor + 0.8, -170.6]);
+  [-172.3, -170.7].forEach((z) => pile.bar("steel", [-40.9, roomFloor, z], [-40.9, roomFloor + 0.72, z], 0.03));
+  pile.bar("cloth", [-40.5, roomFloor + 0.8, -171.9], [-40.5, roomFloor + 0.93, -171.9], 0.05, 12);
+  pile.box("paper", [-40.7, roomFloor + 0.8, -171.3], [-40.4, roomFloor + 0.84, -170.9]);
+  // Small drawings pinned up over the bunk
+  for (let index = 0; index < 11; index += 1) {
+    const [row, column] = [Math.floor(index / 4), index % 4];
+    const [z, y] = [-173.3 + column * 0.52 + (row % 2) * 0.12, roomFloor + 1.25 + row * 0.42];
+    pile.box("paper", [x0, y, z], [x0 + 0.015, y + 0.3, z + 0.36]);
+  }
+
+  // Pods: a leaning shell each, open at the front
+  pods.xs.forEach((x) => {
+    pile.box("fitting", [x - 0.72, roomFloor, -167], [x + 0.72, roomFloor + 0.18, -166]);
+    pile.box("fitting", [x - 0.72, roomFloor + 2.32, -167], [x + 0.72, roomFloor + 2.55, -166]);
+    pile.box("hull", [x - 0.72, roomFloor, -166.98], [x - 0.58, roomFloor + 2.4, -166]);
+    pile.box("hull", [x + 0.58, roomFloor, -166.98], [x + 0.72, roomFloor + 2.4, -166]);
+    pile.box("dark", [x - 0.58, roomFloor + 0.18, -166.2], [x + 0.58, roomFloor + 2.32, -166.1]);
+    pile.box("fitting", [x - 0.42, roomFloor + 0.3, -166.24], [x + 0.42, roomFloor + 2.1, -166.18]);
+    pile.path("steel", [[x + 0.4, roomFloor + 2.5, -166.5], [x + 0.4, roomTop - 0.1, -166.5]], 0.06);
+    pile.path("steel", [[x - 0.4, roomFloor + 2.5, -166.5], [x - 0.4, roomTop - 0.1, -166.5]], 0.06);
+  });
+}
+
+/** What shows of the base above the ice: huts sunk to their windows, tanks, a dish, and drifts against it all. */
+function buildBase(pile: Pile) {
+  huts.forEach(({ x, z0, z1, radius }) => {
+    const y = floorY - 0.5;
+    const long = z1 - z0;
+    const shell = new THREE.CapsuleGeometry(radius, long - radius * 1.2, 8, 28).rotateX(Math.PI / 2).translate(x, y, (z0 + z1) / 2);
+    pile.add("hull", shell);
+    for (let z = z0 + 1.6; z < z1 - 1.2; z += 2.1) pile.add("steel", new THREE.TorusGeometry(radius + 0.02, 0.07, 6, 30, Math.PI).translate(x, y, z));
+    pile.box("steel", [x - 0.25, y + radius - 0.05, z0 + 1], [x + 0.25, y + radius + 0.12, z1 - 1]);
+    pile.bar("steel", [x, y + radius, z0 + 2.4], [x, y + radius + 0.9, z0 + 2.4], 0.16);
+    pile.add("steel", new THREE.ConeGeometry(0.3, 0.22, 12).translate(x, y + radius + 1, z0 + 2.4));
+  });
+  // A covered way between the two near huts
+  pile.add("room", new THREE.CylinderGeometry(1.5, 1.5, 6, 20).rotateX(Math.PI / 2).translate(-45.9, floorY - 0.5, -177.3));
+  // Fuel tanks on a rack, by the east wall
+  [-154.6, -152.6, -150.6].forEach((z, index) => {
+    pile.add(index === 1 ? "door" : "hull", new THREE.CapsuleGeometry(0.8, 1.9, 6, 18).rotateZ(Math.PI / 2).translate(-32.4, floorY + 1.1, z));
+    [-33.4, -31.4].forEach((x) => pile.box("steel", [x - 0.08, floorY - 0.2, z - 0.75], [x + 0.08, floorY + 0.55, z + 0.75]));
+  });
+  // The dish on the east hut
+  const dish = new THREE.SphereGeometry(1.7, 24, 10, 0, Math.PI * 2, 0, 0.95).rotateX(Math.PI).translate(0, 1.7, 0).rotateZ(-0.35).rotateX(-0.5).translate(-32.6, floorY + 4, -162.5);
+  pile.add("fitting", dish);
+  pile.bar("steel", [-32.6, floorY + 2.4, -162.5], [-32.6, floorY + 4.1, -162.5], 0.12);
+  // Crates that were never unpacked
+  [[-43.4, -157.4, 1.1], [-44.7, -156.8, 0.9], [-43.6, -157.2, 0.6]].forEach(([x, z, size], index) => {
+    const low = floorY + (index === 2 ? 1.1 : 0);
+    pile.box(index === 1 ? "door" : "fitting", [x - size / 2, low, z - size / 2], [x + size / 2, low + size, z + size / 2]);
+  });
+  // Poles with a line along the way in, so nobody is lost in the snow
+  const poles = [-146, -153, -160, -167, -174, -181].map((z): Vec => [-37.6, floorY, z]);
+  poles.forEach(([x, y, z]) => pile.bar("door", [x, y - 0.3, z], [x, y + 1.3, z], 0.035, 6));
+  pile.path("cloth", poles.map(([x, y, z]): Vec => [x, y + 1.2, z]), 0.018, 5);
 }
 
 function buildCage() {
@@ -279,18 +378,18 @@ function Metal({ state }: { state: Live }) {
   const materials = useMemo(
     () =>
       ({
-        hull: wornMetal({ paint: "#55686b", rust: 0.2, plates: [2.4, 1.6], dry: true }),
-        room: wornMetal({ paint: "#9fa39a", rust: 0.16, plates: [2, 1.1], dry: true }),
+        hull: wornMetal({ paint: "#c4c8ca", rust: 0.06, plates: [2.4, 1.6], dry: true }),
+        room: wornMetal({ paint: "#b4b8b9", rust: 0.08, plates: [2, 1.1], dry: true }),
         deck: wornMetal({ paint: "#4a5459", rust: 0.25, plates: [1.6, 1.6], grip: true, dry: true, metalness: 0.4 }),
-        machine: wornMetal({ paint: "#6d7f6a", rust: 0.2, dry: true }),
+        machine: wornMetal({ paint: "#7e8688", rust: 0.12, dry: true }),
         door: wornMetal({ paint: "#c2571d", rust: 0.25, dry: true }),
         rail: wornMetal({ paint: "#d89a2f", rust: 0.2, dry: true }),
         steel: wornMetal({ paint: "#656d70", rust: 0.3, dry: true, metalness: 0.4 }),
         stripe: wornMetal({ paint: "#d69a24", rust: 0.2, dry: true }),
-        fitting: wornMetal({ paint: "#8f9a88", rust: 0.12, dry: true }),
+        fitting: wornMetal({ paint: "#dadddd", rust: 0.05, dry: true }),
         dark: new THREE.MeshStandardMaterial({ color: "#15181a", roughness: 0.75 }),
         cloth: new THREE.MeshStandardMaterial({ color: "#c8743a", roughness: 0.95 }),
-        blanket: new THREE.MeshStandardMaterial({ color: "#6d3a2c", roughness: 1 }),
+        blanket: new THREE.MeshStandardMaterial({ color: "#8a4a30", roughness: 1 }),
         paper: new THREE.MeshStandardMaterial({ color: "#e4dcc6", roughness: 0.85, emissive: "#6a5d44", emissiveIntensity: 0.5 })
       }) as Partial<Record<Part, THREE.Material>>,
     []
@@ -397,7 +496,7 @@ function Lights({ state }: { state: Live }) {
       ))}
       <mesh position={[room.x0 + 1, roomFloor + 1.25, -184]}>
         <boxGeometry args={[0.16, 1.5, 2.6]} />
-        <meshStandardMaterial ref={rime} color="#cfe4ee" roughness={0.35} transparent emissive="#27414f" emissiveIntensity={0.35} />
+        <meshStandardMaterial ref={rime} color="#e2e7ea" roughness={0.35} transparent emissive="#3c4246" emissiveIntensity={0.35} />
       </mesh>
       <mesh material={tube} position={[-44.7, roomTop - 0.12, -186.5]}>
         <boxGeometry args={[2.4, 0.08, 0.16]} />
@@ -408,6 +507,223 @@ function Lights({ state }: { state: Live }) {
         <sphereGeometry args={[0.45, 16, 12]} />
       </mesh>
     </>
+  );
+}
+
+/** The door to the sleep room, the pods, the windows of the base, and the keeper. */
+function Sleeper({ state }: { state: Live }) {
+  const door = useRef<THREE.Mesh>(null);
+  const lid = useRef<THREE.Group>(null);
+  const frost = useRef<THREE.MeshStandardMaterial>(null);
+  const podLight = useRef<THREE.PointLight>(null);
+  const roomLight = useRef<THREE.PointLight>(null);
+  const yard = useRef<(THREE.PointLight | null)[]>([]);
+  const mist = useRef<THREE.Points>(null);
+  const [strip, tube, windows] = useMemo(() => [glowing("#ffd9a0"), glowing("#16181a"), glowing("#16181a")], []);
+  const [dead, warm, white] = useMemo(() => [new THREE.Color("#16181a"), new THREE.Color("#ffc47a"), new THREE.Color("#f3efe6")], []);
+  const shown = useRef({ door: 0, awake: 0 });
+  const middle = pods.xs[pods.sleeper];
+  const panes = useMemo(
+    () =>
+      huts.flatMap(({ x, z0, z1, radius }) =>
+        [1, -1].flatMap((side) =>
+          Array.from({ length: Math.floor((z1 - z0 - 3) / 2.1) }, (_, index) => ({ key: `${x} ${side} ${index}`, position: [x + side * radius * 0.86, floorY + radius * 0.5 - 0.46, z0 + 2.65 + index * 2.1] as const, turn: side * (Math.PI / 2), lean: 0.52 }))
+        )
+      ),
+    []
+  );
+  const puffs = useMemo(() => {
+    const made = new THREE.BufferGeometry();
+    made.setAttribute("position", new THREE.Float32BufferAttribute(Array.from({ length: 90 }, () => [(Math.random() - 0.5) * 1.6, Math.random() * 0.5, -Math.random() * 1.6]).flat(), 3));
+    return made;
+  }, []);
+  useEffect(
+    () => () => {
+      [strip, tube, windows].forEach((material) => material.dispose());
+      puffs.dispose();
+    },
+    [strip, tube, windows, puffs]
+  );
+  useFrame((_, rawDt) => {
+    const now = state.current;
+    const dt = Math.min(rawDt, 0.1);
+    const seen = shown.current;
+    seen.door += ((now.logRead ? 1 : 0) - seen.door) * (1 - Math.exp(-dt * 2.2));
+    seen.awake += ((relayAwake(now) ? 1 : 0) - seen.awake) * (1 - Math.exp(-dt * 0.9));
+    door.current?.position.setY(roomFloor + 1.2 + seen.door * 2.38);
+    if (lid.current) lid.current.rotation.y = -2 * (1 - (1 - Math.min(1, now.risen / lidSeconds)) ** 3);
+    if (frost.current) frost.current.opacity = 0.96 - 0.84 * now.glass;
+    tube.color.copy(dead).lerp(white, seen.door);
+    windows.color.copy(dead).lerp(warm, seen.awake);
+    if (roomLight.current) roomLight.current.intensity = 26 * seen.door;
+    if (podLight.current) podLight.current.intensity = 1.7 + 1.5 * Math.min(1, now.risen);
+    yard.current.forEach((light) => light && (light.intensity = inRoom(now) ? 0 : 60 * seen.awake));
+    if (mist.current) {
+      const share = now.risen / 5;
+      mist.current.visible = share > 0 && share < 1;
+      mist.current.position.set(middle, roomFloor + 0.1 + (1 - share) * 0.5, -167 - share * 1.4);
+      mist.current.scale.set(1 + share * 1.5, 1 - share * 0.6, 1 + share);
+      (mist.current.material as THREE.PointsMaterial).opacity = 0.16 * (1 - share);
+    }
+  });
+  return (
+    <>
+      <mesh ref={door} position={[(passage.x0 + passage.x1) / 2, roomFloor + 1.2, room.z1 + 0.1]}>
+        <boxGeometry args={[passage.x1 - passage.x0, 2.4, 0.1]} />
+        <meshStandardMaterial color="#c2571d" roughness={0.7} />
+      </mesh>
+      {pods.xs.map((x, index) => {
+        const asleep = index === pods.sleeper;
+        const glass = (
+          <>
+            <mesh position={[0.58, 0, 0]}>
+              <boxGeometry args={[1.16, 2.1, 0.035]} />
+              <meshStandardMaterial ref={asleep ? frost : undefined} color="#dfe5e8" roughness={0.3} transparent opacity={asleep ? 0.96 : 0.22} depthWrite={false} />
+            </mesh>
+            {[0.02, 1.14].map((at) => (
+              <mesh key={at} position={[at, 0, 0]}>
+                <boxGeometry args={[0.06, 2.14, 0.07]} />
+                <meshStandardMaterial color="#7c8386" roughness={0.6} />
+              </mesh>
+            ))}
+          </>
+        );
+        return (
+          <group key={x}>
+            <group ref={asleep ? lid : undefined} position={[x - 0.58, roomFloor + 1.25, -167]} rotation-y={asleep ? 0 : -2.1}>
+              {glass}
+            </group>
+            {asleep ? (
+              <mesh material={strip} position={[x, roomFloor + 2.44, -167.02]}>
+                <boxGeometry args={[0.9, 0.07, 0.03]} />
+              </mesh>
+            ) : null}
+          </group>
+        );
+      })}
+      <pointLight ref={podLight} position={[middle, roomFloor + 2.1, -166.95]} color="#ffdcae" distance={5} />
+      <mesh material={tube} position={[-44.5, roomTop - 0.2, -170.4]}>
+        <boxGeometry args={[2.6, 0.08, 0.16]} />
+      </mesh>
+      <pointLight ref={roomLight} position={[-44.5, roomTop - 0.6, -170.6]} color="#f6efe2" distance={14} />
+      <points ref={mist} geometry={puffs} frustumCulled={false} visible={false}>
+        <pointsMaterial onBeforeCompile={round} color="#ffffff" size={0.5} transparent depthWrite={false} />
+      </points>
+      {panes.map(({ key, position, turn, lean }) => (
+        <mesh key={key} material={windows} position={[...position]} rotation={[-lean, turn, 0, "YXZ"]}>
+          <planeGeometry args={[0.95, 0.6]} />
+        </mesh>
+      ))}
+      {[[-41.8, -170], [-38, -182]].map(([x, z], index) => (
+        <pointLight key={z} ref={(light) => void (yard.current[index] = light)} position={[x, floorY + 2.6, z]} color="#ffc98a" distance={26} />
+      ))}
+      <Keeper state={state} />
+    </>
+  );
+}
+
+/** Abara, in simple shapes: a pale suit, an orange collar, and a helmet for outside. */
+function Keeper({ state }: { state: Live }) {
+  const group = useRef<THREE.Group>(null);
+  const limbs = useRef<(THREE.Group | null)[]>([]);
+  const helmet = useRef<THREE.Group>(null);
+  const head = useRef<THREE.Group>(null);
+  const eyes = useRef<THREE.Group>(null);
+  const turned = useRef(0);
+  const [suit, trim, skin, hair, boot] = useMemo(
+    () =>
+      [["#d5d8d8", 0.85], ["#c2571d", 0.8], ["#7a4a33", 0.7], ["#2a2320", 1], ["#4b5154", 0.8]].map(
+        ([color, roughness]) => new THREE.MeshStandardMaterial({ color: color as string, roughness: roughness as number })
+      ),
+    []
+  );
+  useEffect(() => () => [suit, trim, skin, hair, boot].forEach((material) => material.dispose()), [suit, trim, skin, hair, boot]);
+  useFrame((_, rawDt) => {
+    const now = state.current;
+    if (!group.current) return;
+    const place = keeperPlace(now);
+    const rise = Math.min(1, now.walked * 1.2);
+    group.current.position.set(place.x, place.y + 0.2 * (1 - rise), place.z);
+    const off = place.yaw - Math.PI - turned.current;
+    turned.current += Math.atan2(Math.sin(off), Math.cos(off)) * (now.risen > 0 ? 1 - Math.exp(-Math.min(rawDt, 0.1) * 5) : 1);
+    group.current.rotation.set(0, turned.current, 0);
+    const swing = place.moving ? Math.sin(place.stride * (place.climbing ? 5 : 4.2)) * (place.climbing ? 0.5 : 0.55) : 0;
+    limbs.current.forEach((limb, index) => {
+      if (!limb) return;
+      const way = index % 2 === 0 ? 1 : -1;
+      const arm = index >= 2;
+      const wanted = arm && place.climbing ? -2.1 + swing * way * 0.5 : swing * way * (arm ? -0.8 : 1);
+      limb.rotation.x += (wanted - limb.rotation.x) * 0.3;
+    });
+    if (helmet.current) helmet.current.visible = place.outside;
+    if (eyes.current) eyes.current.scale.y = now.risen > 1.2 && Math.sin(now.elapsed * 1.3) < 0.985 ? 1 : 0.18;
+    if (head.current) head.current.rotation.x = 0.22 * (1 - rise);
+  });
+  const limb = (index: number, x: number, y: number, long: number, wide: number, end: THREE.Material) => (
+    <group ref={(node) => void (limbs.current[index] = node)} position={[x, y, 0]}>
+      <mesh material={suit} position={[0, -long / 2, 0]}>
+        <capsuleGeometry args={[wide, long - wide * 2, 6, 12]} />
+      </mesh>
+      <mesh material={end} position={[0, -long, index < 2 ? 0.05 : 0]}>
+        {index < 2 ? <boxGeometry args={[0.15, 0.14, 0.3]} /> : <sphereGeometry args={[0.07, 10, 8]} />}
+      </mesh>
+    </group>
+  );
+  return (
+    <group ref={group}>
+      {limb(0, -0.12, 0.88, 0.8, 0.105, boot)}
+      {limb(1, 0.12, 0.88, 0.8, 0.105, boot)}
+      {limb(2, -0.29, 1.4, 0.6, 0.075, boot)}
+      {limb(3, 0.29, 1.4, 0.6, 0.075, boot)}
+      <mesh material={suit} position={[0, 1.14, 0]} scale={[1, 1, 0.72]}>
+        <capsuleGeometry args={[0.23, 0.32, 8, 18]} />
+      </mesh>
+      <mesh material={boot} position={[0, 0.94, 0]} scale={[1, 1, 0.74]}>
+        <cylinderGeometry args={[0.235, 0.235, 0.07, 18]} />
+      </mesh>
+      <mesh material={trim} position={[0, 1.47, 0]} rotation-x={Math.PI / 2}>
+        <torusGeometry args={[0.125, 0.045, 8, 20]} />
+      </mesh>
+      <group ref={head} position={[0, 1.65, 0]}>
+        <mesh material={skin} scale={[0.86, 1.1, 0.95]}>
+          <sphereGeometry args={[0.125, 20, 16]} />
+        </mesh>
+        <mesh material={hair} position={[0, 0.035, -0.025]} scale={[0.95, 1.08, 1]}>
+          <sphereGeometry args={[0.13, 20, 12, 0, Math.PI * 2, 0, 1.45]} />
+        </mesh>
+        <mesh material={skin} position={[0, -0.01, 0.122]}>
+          <sphereGeometry args={[0.02, 8, 6]} />
+        </mesh>
+        <group ref={eyes} position={[0, 0.018, 0.106]}>
+          {[-0.042, 0.042].map((x) => (
+            <mesh key={x} material={hair} position={[x, 0, 0]} scale={[1.25, 1, 0.6]}>
+              <sphereGeometry args={[0.013, 10, 8]} />
+            </mesh>
+          ))}
+        </group>
+        {[-0.042, 0.042].map((x) => (
+          <mesh key={x} material={hair} position={[x, 0.05, 0.106]} rotation-z={x * -3}>
+            <boxGeometry args={[0.042, 0.008, 0.012]} />
+          </mesh>
+        ))}
+        <mesh material={trim} position={[0, -0.058, 0.108]} scale={[1, 0.3, 0.4]}>
+          <sphereGeometry args={[0.024, 10, 8]} />
+        </mesh>
+      </group>
+      <group ref={helmet} position={[0, 1.66, 0]} visible={false}>
+        <mesh>
+          <sphereGeometry args={[0.215, 24, 18]} />
+          <meshStandardMaterial color="#e9eef0" roughness={0.1} transparent opacity={0.2} depthWrite={false} />
+        </mesh>
+        <mesh material={suit} position={[0, 0, -0.03]}>
+          <sphereGeometry args={[0.222, 24, 16, Math.PI, Math.PI, 0, Math.PI]} />
+        </mesh>
+        <mesh material={trim} position={[0, 0.2, 0]}>
+          <boxGeometry args={[0.05, 0.05, 0.16]} />
+        </mesh>
+        <pointLight color="#fff0d8" intensity={1.2} distance={2} position={[0, 0.05, 0.35]} />
+      </group>
+    </group>
   );
 }
 
@@ -451,6 +767,11 @@ function Battery({ state }: { state: Live }) {
   );
 }
 
+/** Points are squares unless their corners are cut off. */
+const round = (shader: { fragmentShader: string }) => {
+  shader.fragmentShader = shader.fragmentShader.replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\n  if (length(gl_PointCoord - 0.5) > 0.5) discard;\n  diffuseColor.a *= smoothstep(0.5, 0.1, length(gl_PointCoord - 0.5));");
+};
+
 const flakes = 700;
 const reachOf = 26;
 
@@ -480,7 +801,7 @@ function Snow({ state }: { state: Live }) {
   });
   return (
     <points ref={points} geometry={geometry} frustumCulled={false} renderOrder={5}>
-      <pointsMaterial color="#dcebf5" size={0.045} transparent opacity={0.5} depthWrite={false} />
+      <pointsMaterial color="#eef1f3" onBeforeCompile={round} size={0.06} transparent opacity={0.5} depthWrite={false} />
     </points>
   );
 }
@@ -509,6 +830,7 @@ export function Canyon({ state }: { state: Live }) {
       <Ice />
       <Metal state={state} />
       <Lights state={state} />
+      <Sleeper state={state} />
       <Lamps />
       <Sky />
       <Snow state={state} />

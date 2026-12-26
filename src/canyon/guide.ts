@@ -3,7 +3,7 @@ import { Coach, steering, type Hint, type Lesson } from "../guide/Coach";
 import type { InputFrame } from "../input/frame";
 import { tell } from "../mission/mission";
 import { onLadder, spotInReach, type CanyonState, type Phase } from "./canyon";
-import { bridge, onSlab } from "./path";
+import { bridge, onSlab, sleepRoom } from "./path";
 
 const moving = (input: InputFrame) => Math.abs(input.moveX) + Math.abs(input.moveY) > 0.2;
 
@@ -13,6 +13,8 @@ export const lessons = {
   hurry: { id: "hurry", control: "boost", verb: "Hold to run", doing: (input) => input.boost && moving(input), practice: 0.8, line: null },
   recall: { id: "recall", control: "goal", verb: "What was I doing?", doing: (input) => input.goal, practice: 0, line: null }
 } satisfies Record<string, Lesson>;
+
+const inSleepRoom = ({ character }: CanyonState) => character.z > sleepRoom.z0;
 
 interface Help {
   after: number;
@@ -26,13 +28,17 @@ const help: Partial<Record<Phase, Help[]>> = {
     { after: 14, text: "The battery is in my left side, under the orange lamp. Walk up to it." },
     { after: 40, text: "Follow the marker to the ship. When you're close, the key to press appears." }
   ],
-  floor: [{ after: 40, text: "Along the canyon floor, to the tall mast. The hatch is right beside it." }],
+  floor: [{ after: 40, text: "Along the canyon floor, past the huts, to the tall mast. The hatch is right beside it." }],
   thaw: [{ after: 12, text: "The frozen panel on the far wall. Stand close, and hold until the ice is gone.", useful: (state) => state.thaw < 0.2 }],
   power: [{ after: 10, text: "Same panel. Hold until all three cells are in.", useful: (state) => state.power < 0.3 }],
   log: [
-    { after: 16, text: "The log is on the desk, under the lamp.", useful: (state) => !state.logRead },
-    { after: 60, text: "Send the log from the desk, or leave it and climb the ladder. Both are allowed.", useful: (state) => state.logRead && !state.sent }
+    { after: 16, text: "The log is on the desk, under the lamp." }
   ],
+  wake: [
+    { after: 14, text: "Turn round. The open door leads to the sleep room.", useful: (state) => state.glass === 0 && !inSleepRoom(state) },
+    { after: 30, text: "The middle pod, the one with the light on. Stand close, and hold.", useful: (state) => state.unlock < 0.3 }
+  ],
+  leave: [{ after: 45, text: "Send the log from the desk, or leave it and climb the ladder. Both are allowed.", useful: (state) => !state.sent }],
   out: [{ after: 25, text: "The cage under the cable, past the mast. It will take us all the way up." }]
 };
 

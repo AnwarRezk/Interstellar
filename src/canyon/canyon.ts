@@ -2,10 +2,10 @@ import type { Line } from "../guide/cast";
 import type { InputFrame } from "../input/frame";
 import { body, makeCharacter, stepCharacter, type Character } from "../mission/character";
 import type { Cue, Goal } from "../mission/mission";
-import { bridge, chuteAt, chuteLength, flights, floorY, heaterIds, ladders, lift, onSlab, roomFloor, roomTop, shipAt, solidsNear, spots, stops, type HeaterId, type SpotId } from "./path";
+import { bridge, chuteAt, chuteLength, flights, floorY, heaterIds, keeperPath, ladders, lift, onSlab, room, roomFloor, roomTop, shipAt, sleepDoor, sleepRoom, solidsNear, spots, stops, type HeaterId, type SpotId } from "./path";
 import { lines } from "./script";
 
-export type Phase = "arrive" | "battery" | "descend" | "slide" | "floor" | "thaw" | "power" | "log" | "out" | "ride" | "above" | "complete" | "failed";
+export type Phase = "arrive" | "battery" | "descend" | "slide" | "floor" | "thaw" | "power" | "log" | "wake" | "leave" | "out" | "ride" | "above" | "complete" | "failed";
 export type Checkpoint = "rim" | "bridge" | "floor" | "awake";
 export type FailReason = "cold";
 
@@ -32,9 +32,15 @@ export interface CanyonState {
   thaw: number;
   power: number;
   logRead: boolean;
+  /** Clearing the glass of the pod, and then unlocking it. */
+  glass: number;
+  unlock: number;
+  /** Seconds since the pod was unlocked, and how far the keeper has walked since, in metres. */
+  risen: number;
+  walked: number;
   sending: number;
   sent: boolean;
-  /** The log took the heat of the suit. */
+  /** The pod took the heat of the suit. */
   suitCold: boolean;
   /** How far from the relay the canyon's lamps have come on, in metres. */
   wake: number;
@@ -59,6 +65,11 @@ export const aboveSeconds = 15;
 const thawSeconds = 3.6;
 const powerSeconds = 4.2;
 const sendSeconds = 3;
+const glassSeconds = 2.2;
+const unlockSeconds = 3.8;
+/** The lid swings open, and then the keeper steps out. */
+export const lidSeconds = 3.5;
+export const stepOutSeconds = 7;
 const reach = 2.3;
 const gravity = 7.8;
 const wakeSpeed = 46;
@@ -118,6 +129,10 @@ export function createCanyon(from: CanyonSnapshot = { checkpoint: "rim", elapsed
     thaw: checkpoint === "awake" ? 1 : 0,
     power: checkpoint === "awake" ? 1 : 0,
     logRead: false,
+    glass: 0,
+    unlock: 0,
+    risen: 0,
+    walked: 0,
     sending: 0,
     sent: false,
     suitCold: false,
@@ -148,7 +163,7 @@ function enter(state: CanyonState, phase: Phase) {
   state.phaseTime = 0;
 }
 
-export const isOnFoot = (phase: Phase) => phase === "battery" || phase === "descend" || phase === "floor" || phase === "thaw" || phase === "power" || phase === "log" || phase === "out";
+export const isOnFoot = (phase: Phase) => phase === "battery" || phase === "descend" || phase === "floor" || phase === "thaw" || phase === "power" || phase === "log" || phase === "wake" || phase === "leave" || phase === "out";
 export const inRoom = ({ character }: CanyonState) => character.y < roomTop - 1;
 export const relayAwake = ({ power }: CanyonState) => power >= 1;
 export const onLadder = ({ ladderWay, character }: CanyonState) => ladderWay !== 0 && character.climbing;
@@ -167,9 +182,14 @@ function usable(state: CanyonState): SpotId[] {
     case "power":
       return ["sockets"];
     case "log":
-      if (!state.logRead) return ["log"];
-      // Nobody can send it before they have heard what it costs.
-      return state.sent || state.radio[0]?.line === lines.log ? [] : ["send"];
+      return ["log"];
+    case "wake":
+      if (state.glass < 1) return ["glass"];
+      // First a moment to see who is in there.
+      return state.radio[0]?.line === lines.face || state.radio[0]?.line === lines.asleep ? [] : ["unlock"];
+    case "leave":
+      // Nobody can send it before they have heard what it is about.
+      return state.sent || !state.said.has("asked") ? [] : ["send"];
     case "out":
       return ["lift"];
     default:
@@ -197,7 +217,7 @@ export function spotInReach(state: CanyonState): SpotId | null {
   return best;
 }
 
-export const progress = (state: CanyonState, spot: SpotId | null) => (spot === "panel" ? state.thaw : spot === "sockets" ? state.power : spot === "send" ? state.sending : 0);
+export const progress = (state: CanyonState, spot: SpotId | null) => (spot === "panel" ? state.thaw : spot === "sockets" ? state.power : spot === "glass" ? state.glass : spot === "unlock" ? state.unlock : spot === "send" ? state.sending : 0);
 
 /** Things that can be walked past. The marker stays on beside them. */
 export const isOptional = (spot: SpotId | null) => spot === "send" || (spot !== null && spot.startsWith("heater"));
@@ -284,11 +304,12 @@ function walk(state: CanyonState, input: InputFrame, holding: boolean, dt: numbe
 
   function stepOnce() {
     const windy = state.phase === "descend" && character.x < bridge.from && character.x > bridge.to && character.z > 0;
+    const near = solidsNear(character.x, character.y, character.z);
     const { landedFrom } = stepCharacter(
       character,
       frame,
       {
-        solids: solidsNear(character.x, character.y, character.z),
+        solids: state.logRead ? near : [...near, sleepDoor],
         ladders,
         waterLevel: -Infinity,
         windX: 0,
@@ -335,6 +356,7 @@ function stepDescend(state: CanyonState, spot: SpotId | null, input: InputFrame,
   if (spot && input.interact) useHeater(state, spot as HeaterId, cues);
   const { x, y, z } = state.character;
   const reached = stepStops(state);
+  if (y < -3 && state.stop === 1) once(state, "clouds");
   if (reached === 1) once(state, "firstHeater", true);
   if (reached === 4) once(state, "bridge", true);
   if (reached === 6) {
@@ -422,27 +444,58 @@ function stepRelay(state: CanyonState, spot: SpotId | null, input: InputFrame, d
   once(state, "doubt");
 }
 
-function stepLog(state: CanyonState, spot: SpotId | null, input: InputFrame, dt: number, cues: Cue[]) {
-  if (spot === "log" && input.interact) {
-    state.logRead = true;
-    cues.push("use");
-    interrupt(state, lines.log);
-    say(state, state.cells > 0 ? lines.choiceSpare : lines.choiceCold);
-  } else if (state.logRead && !state.sent && state.phaseTime > 0) {
-    // The press that opened the log can't run on into sending it.
+function stepLog(state: CanyonState, spot: SpotId | null, input: InputFrame, cues: Cue[]) {
+  if (spot !== "log" || !input.interact) return;
+  state.logRead = true;
+  enter(state, "wake");
+  cues.push("use", "door");
+  interrupt(state, lines.log);
+  say(state, state.cells > 0 ? lines.podSpare : lines.podCold);
+}
+
+function stepWake(state: CanyonState, spot: SpotId | null, input: InputFrame, dt: number, cues: Cue[]) {
+  const { character } = state;
+  if (character.z > sleepRoom.z0 && state.glass === 0) once(state, "pods", true);
+  if (state.glass < 1) {
+    state.glass = hold(state.glass, spot === "glass" && input.interactHeld, glassSeconds, dt);
+    if (state.glass < 1) return;
+    cues.push("done");
+    interrupt(state, lines.face);
+    say(state, lines.asleep);
+    say(state, lines.unlock);
+    return;
+  }
+  state.unlock = hold(state.unlock, spot === "unlock" && input.interactHeld, unlockSeconds, dt);
+  if (state.unlock < 1) return;
+  if (state.cells > 0) state.cells -= 1;
+  else state.suitCold = true;
+  enter(state, "leave");
+  cues.push("breaker", "door");
+  interrupt(state, lines.spring);
+  say(state, lines.years);
+  say(state, lines.tooGood);
+  if (state.suitCold) say(state, lines.heatGone);
+  say(state, lines.lead);
+  say(state, lines.choice);
+}
+
+function stepLeave(state: CanyonState, spot: SpotId | null, input: InputFrame, dt: number, cues: Cue[]) {
+  const { character } = state;
+  // Room for the lid, and for the keeper to step out.
+  if (state.risen < 3 && character.z > sleepRoom.z0 + 4.2) character.z -= 1.3 * dt;
+  if (state.radio[0]?.line === lines.choice) state.said.add("asked");
+  if (!state.sent && state.said.has("asked")) {
     if (input.interact && spot === "send") state.said.add("sending");
     if (!input.interactHeld) state.said.delete("sending");
     state.sending = hold(state.sending, spot === "send" && input.interactHeld && state.said.has("sending"), sendSeconds, dt);
     if (state.sending >= 1) {
       state.sent = true;
-      if (state.cells > 0) state.cells -= 1;
-      else state.suitCold = true;
       cues.push("done");
       interrupt(state, lines.sent);
-      say(state, state.suitCold ? lines.sentCold : lines.sentSpare);
+      say(state, lines.sentReply);
     }
   }
-  if (state.character.y < floorY - 0.3) return;
+  if (character.y < floorY - 0.3) return;
   enter(state, "out");
   if (state.sent) interrupt(state, lines.lights);
   else {
@@ -450,6 +503,52 @@ function stepLog(state: CanyonState, spot: SpotId | null, input: InputFrame, dt:
     say(state, lines.lights);
   }
   say(state, lines.lift);
+}
+
+const keeperLegs = keeperPath.slice(1).map((to, index) => Math.hypot(...to.map((value, axis) => value - keeperPath[index][axis])));
+const keeperWay = keeperLegs.reduce((sum, leg) => sum + leg, 0);
+
+/** The keeper wakes, says what there is to say, and then leads the way to the lift. */
+function stepKeeper(state: CanyonState, dt: number) {
+  if (state.unlock < 1) return;
+  state.risen += dt;
+  if (state.risen < lidSeconds) return;
+  const standing = keeperLegs[0];
+  if (state.walked < standing) {
+    state.walked = Math.min(standing, state.walked + (standing / (stepOutSeconds - lidSeconds)) * dt);
+    return;
+  }
+  if (state.phase === "ride") state.walked = keeperWay;
+  // Hurries when the player is already ahead.
+  else if (state.phase === "out" || state.said.has("asked")) state.walked = Math.min(keeperWay, state.walked + (state.phase === "out" ? 3.4 : 1.7) * dt);
+}
+
+export interface KeeperPlace {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  /** Metres walked, for the swing of the legs, and whether they are walking now. */
+  stride: number;
+  moving: boolean;
+  climbing: boolean;
+  outside: boolean;
+}
+
+/** Where the keeper is: asleep in the pod, standing, walking, or in the lift beside the player. */
+export function keeperPlace(state: CanyonState): KeeperPlace {
+  const { walked, character } = state;
+  let left = walked;
+  let leg = 0;
+  while (leg < keeperLegs.length - 1 && left > keeperLegs[leg]) left -= keeperLegs[leg++];
+  const [from, to] = [keeperPath[leg], keeperPath[leg + 1]];
+  const share = Math.min(1, left / keeperLegs[leg]);
+  const [x, y, z] = [0, 1, 2].map((axis) => from[axis] + (to[axis] - from[axis]) * share);
+  const climbing = Math.abs(to[1] - from[1]) > 1;
+  const waiting = walked <= keeperLegs[0] || walked >= keeperWay;
+  // Asleep, they face out of the pod. Standing still, they face whoever woke them.
+  const yaw = walked === 0 ? 0 : waiting ? Math.atan2(x - character.x, z - character.z) : climbing ? -Math.PI / 2 : Math.atan2(from[0] - to[0], from[2] - to[2]);
+  return { x, y: state.phase === "ride" ? liftHeight(state) : y, z, yaw, stride: walked, moving: walked > 0 && !(walked === keeperLegs[0]) && walked < keeperWay, climbing, outside: y > roomFloor + 1 || state.phase === "ride" };
 }
 
 function stepRide(state: CanyonState, input: InputFrame, dt: number, cues: Cue[]) {
@@ -507,6 +606,7 @@ export function stepCanyon(state: CanyonState, input: InputFrame, { assist }: { 
   stepWarmth(state, assist, dt, cues);
   if ((state.phase as Phase) === "failed") return cues;
   if (phase === "out" || phase === "ride") state.wake += wakeSpeed * dt;
+  stepKeeper(state, dt);
   if (phase === "slide") {
     stepSlide(state, input, dt, cues);
     return cues;
@@ -523,7 +623,7 @@ export function stepCanyon(state: CanyonState, input: InputFrame, { assist }: { 
   }
 
   const spot = spotInReach(state);
-  const holding = input.interactHeld && (spot === "panel" || spot === "sockets" || (spot === "send" && state.sending > 0));
+  const holding = input.interactHeld && (spot === "panel" || spot === "sockets" || spot === "glass" || spot === "unlock" || (spot === "send" && state.sending > 0));
   walk(state, input, holding, dt, cues);
 
   if (phase === "battery") {
@@ -536,7 +636,9 @@ export function stepCanyon(state: CanyonState, input: InputFrame, { assist }: { 
   } else if (phase === "descend") stepDescend(state, spot, input, cues);
   else if (phase === "floor") stepFloor(state, spot, input, cues);
   else if (phase === "thaw" || phase === "power") stepRelay(state, spot, input, dt, cues);
-  else if (phase === "log") stepLog(state, spot, input, dt, cues);
+  else if (phase === "log") stepLog(state, spot, input, cues);
+  else if (phase === "wake") stepWake(state, spot, input, dt, cues);
+  else if (phase === "leave") stepLeave(state, spot, input, dt, cues);
   else if (phase === "out" && spot === "lift" && input.interact) {
     enter(state, "ride");
     cues.push("use", "pump");
@@ -554,15 +656,19 @@ export function goal(state: CanyonState): Goal | null {
       if (state.stop < 7) return { title: "Cross the ice bridge", detail: "Jump the gap in the middle. If you miss, a ledge catches you." };
       return { title: "Go down to the frozen fall", detail: "Follow the steps along the west wall. A heater is on the left before they start." };
     case "floor":
-      return { title: "Reach Relay Five", detail: "Follow the canyon floor to the mast. The hatch is at its foot." };
+      return { title: "Reach Relay Five", detail: "Follow the canyon floor to the base. The hatch is at the foot of the mast." };
     case "thaw":
       return { title: "Thaw the relay", detail: "The frozen panel on the far wall. Stand close and hold." };
     case "power":
       return { title: "Give the relay three cells", detail: "Same panel. Hold until all three are in." };
     case "log":
-      if (!state.logRead) return { title: "Read the keeper's log", detail: "It's on the desk under the lamp." };
-      if (!state.sent) return { title: "Send the log, or leave it", detail: state.cells > 0 ? "At the desk. It takes the cell you saved. To leave it, climb out." : "At the desk. It takes your suit's heat. To leave it, climb out." };
-      return { title: "Climb out", detail: "Back up the ladder to the canyon floor." };
+      return { title: "Read the keeper's log", detail: "It's on the desk under the lamp." };
+    case "wake":
+      if (state.glass < 1) return { title: "Find the pod that's still running", detail: "Through the door behind the desk, in the sleep room. Clear the frost off its glass." };
+      return { title: "Wake the keeper", detail: state.cells > 0 ? "Unlock the pod. It takes the cell you saved." : "Unlock the pod. It takes your suit's heat." };
+    case "leave":
+      if (!state.sent) return { title: "Climb out with Abara", detail: "Before you go, you can send the true log from the desk. Or leave it." };
+      return { title: "Climb out with Abara", detail: "Back up the ladder to the canyon floor." };
     case "out":
       return { title: "Ride the keeper's lift", detail: "The cage under the cable, past the mast." };
     default:
@@ -583,6 +689,8 @@ export interface Waypoint {
   label?: string;
 }
 
+const inPassage = ({ x, z }: Character) => z > room.z1 - 1.2 && x > -43.1 && x < -41.5 || z > sleepRoom.z0;
+
 /** The next place to head for. */
 export function waypoint(state: CanyonState): Waypoint | null {
   const { phase, character } = state;
@@ -590,6 +698,8 @@ export function waypoint(state: CanyonState): Waypoint | null {
   if (phase === "battery") return at(spots.battery.position, "Battery", 0.5);
   if (phase === "descend" || phase === "floor") {
     if (onSlab(character.x, character.y, character.z)) return at([-34.6, -47.4, 9], "Ladder");
+    // Off the top of that ladder, the way on is round the end of the rope.
+    if (character.z > bridge.z1 - 0.4 && character.x > -38.2 && character.x < bridge.gapTo + 1 && character.y > bridge.y - 1) return at([-36.8, bridge.y, 6.2], "Bridge", 1.5);
     const next = stops[Math.min(state.stop, stops.length - 1)];
     const flight = phase === "descend" ? flightTo[state.stop] : undefined;
     if (flight) {
@@ -606,8 +716,13 @@ export function waypoint(state: CanyonState): Waypoint | null {
   }
   if (phase === "thaw" || phase === "power") return at(spots.panel.position, "Relay Five", 0.5);
   // While the keeper is talking there is nowhere to hurry to.
-  if (phase === "log" && state.radio[0]?.line === lines.log) return null;
-  if (phase === "log") return state.logRead ? at([-40.6, roomFloor + 1.6, -184], "Ladder out") : at(spots.log.position, "Keeper's log", 0.5);
+  if (phase === "wake" && state.radio[0]?.line === lines.log) return null;
+  if (phase === "log") return at(spots.log.position, "Keeper's log", 0.5);
+  if (phase === "wake") return inPassage(character) ? at(spots.glass.position, "Pod", 0.5) : at([-42.3, roomFloor + 1.6, room.z1 + 0.5], "Sleep room");
+  // The marker waits until the keeper has been heard.
+  if (phase === "leave" && !state.said.has("asked")) return null;
+  if (phase === "leave" && character.z > room.z1 - 1) return at([-42.3, roomFloor + 1.6, room.z1 - 1.6], "Way out");
+  if (phase === "leave") return at([-40.6, roomFloor + 1.6, -184], "Ladder out");
   if (phase === "out") return inRoom(state) ? at([-40.6, roomFloor + 1.6, -184], "Ladder out") : at(spots.lift.position, "Lift", 0.8);
   return null;
 }

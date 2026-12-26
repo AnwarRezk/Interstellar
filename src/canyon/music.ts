@@ -15,6 +15,8 @@ export function musicFor(state: CanyonState): Music {
       // Only the ice down here, until the relay wakes.
       return { ...silence, leave: 5 };
     case "log":
+    case "wake":
+    case "leave":
       return { piece: "held", layer: 0, leave: 3 };
     case "out":
     case "ride":

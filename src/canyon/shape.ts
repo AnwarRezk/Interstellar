@@ -56,11 +56,53 @@ export function wallX(side: 1 | -1, y: number, z: number) {
   return straight + side * (depth * wild + blocks * 0.35 * (1 - wild)) + bend(z);
 }
 
-/** The ground above, on both sides of the canyon, with hills far away. */
+const ridge = (x: number, y: number) => 1 - Math.abs(noise(x, y) * 2 - 1);
+
+/** The ground above, on both sides of the canyon, with mountains of ice behind it. */
 export function plainY(x: number, z: number) {
   const far = Math.max(0, Math.hypot(x + 31 - bend(z), Math.max(0, Math.abs(z + 20) - 60) * 0.4) - 90);
-  const hills = noise(x / 420 + 7, z / 420) ** 2 * 190 + noise(x / 90, z / 90) * 14;
-  return hills * smoothstep(far, 0, 900) + (noise(x / 23, z / 23) - 0.5) * 2.2 * smoothstep(far, -30, 60) * (Math.abs(x) > 45 ? 1 : 0);
+  const [great, middle, small] = [ridge(x / 560 + 7, z / 560), ridge(x / 190, z / 190 + 3), ridge(x / 62 + 5, z / 62)];
+  const peaks = (great ** 2.4 * 0.6 + great * middle ** 2 * 0.3 + great * middle * small * 0.13) * 620;
+  // Lower towards the north, where Gargantua hangs over the end of the canyon.
+  const pass = 1 - 0.7 * smoothstep(-z, 200, 550) * (1 - smoothstep(Math.abs(x + 31) / Math.max(1, -z), 0.3, 0.6));
+  return pass * peaks * smoothstep(far, 40, 620) + noise(x / 90, z / 90) * 14 * smoothstep(far, 0, 300) + (noise(x / 23, z / 23) - 0.5) * 2.2 * smoothstep(far, -30, 60) * (Math.abs(x) > 45 ? 1 : 0);
+}
+
+const hash3 = (x: number, y: number, z: number) => {
+  const value = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
+  return value - Math.floor(value);
+};
+function noise3(x: number, y: number, z: number) {
+  const [ix, iy, iz] = [Math.floor(x), Math.floor(y), Math.floor(z)];
+  const ease = (t: number) => t * t * (3 - 2 * t);
+  const [sx, sy, sz] = [ease(x - ix), ease(y - iy), ease(z - iz)];
+  const face = (k: number) => mix(mix(hash3(ix, iy, k), hash3(ix + 1, iy, k), sx), mix(hash3(ix, iy + 1, k), hash3(ix + 1, iy + 1, k), sx), sy);
+  return mix(face(iz), face(iz + 1), sz);
+}
+
+/** Clouds that froze where they hung: middle, and half their size each way. None hides Gargantua, low in the north. */
+export const clouds = [
+  { at: [-275, 160, -190], size: [120, 40, 85] },
+  { at: [235, 170, -250], size: [110, 46, 100] },
+  { at: [60, 205, 60], size: [130, 38, 90] },
+  { at: [-150, 190, 90], size: [105, 44, 120] },
+  { at: [-560, 220, -420], size: [190, 62, 130] },
+  { at: [430, 230, -560], size: [210, 70, 150] },
+  { at: [330, 190, 40], size: [150, 52, 120] },
+  { at: [-560, 260, 60], size: [230, 74, 170] },
+  { at: [-20, 460, -180], size: [170, 48, 110] },
+  { at: [-760, 330, -980], size: [320, 95, 210] },
+  { at: [820, 350, -1050], size: [340, 100, 220] },
+  { at: [40, 260, 480], size: [260, 72, 170] }
+] as const;
+
+/** How far a cloud's surface is from its middle in a direction, as a share of its size. Heaped above, and hung with ice below. */
+export function cloudReach(x: number, y: number, z: number, seed: number) {
+  const billow = (scale: number) => Math.abs(noise3(x * scale + seed, y * scale + seed * 2, z * scale) * 2 - 1);
+  const heaps = 0.62 + billow(2.1) * 0.42 + billow(4.6) * 0.2 + billow(10) * 0.09;
+  if (y >= 0) return { reach: heaps, drop: 0 };
+  const fang = Math.max(0, noise3(x * 11 + seed, 0, z * 11) - 0.62) * 2.6;
+  return { reach: heaps, drop: fang * smoothstep(-y, 0.15, 0.7) };
 }
 
 /** How brightly the canyon as a whole is lit, once its lamps are on as far as `wake` metres from the relay. */

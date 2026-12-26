@@ -35,10 +35,10 @@ export const airShader = /* glsl */ `
   vec3 airColour(vec3 way) {
     float up = max(way.y, 0.0);
     float toSun = max(dot(normalize(vec3(way.x, way.y * 0.6, way.z)), normalize(vec3(sunWay.x, sunWay.y * 0.6, sunWay.z))), 0.0);
-    vec3 evening = mix(vec3(0.36, 0.42, 0.52), vec3(0.055, 0.1, 0.2), pow(min(up * 1.5, 1.0), 0.6));
-    evening += vec3(1.0, 0.55, 0.27) * (0.42 * pow(toSun, 5.0) + 0.5 * pow(toSun, 40.0)) * (1.0 - 0.6 * up);
-    vec3 dark = mix(vec3(0.022, 0.038, 0.066), vec3(0.003, 0.006, 0.014), pow(min(up * 1.6, 1.0), 0.5));
-    dark += vec3(0.16, 0.08, 0.05) * pow(toSun, 6.0) * (1.0 - up);
+    vec3 evening = mix(vec3(0.5, 0.52, 0.545), vec3(0.17, 0.185, 0.205), pow(min(up * 1.5, 1.0), 0.6));
+    evening += vec3(1.0, 0.9, 0.78) * (0.3 * pow(toSun, 5.0) + 0.5 * pow(toSun, 40.0)) * (1.0 - 0.6 * up);
+    vec3 dark = mix(vec3(0.052, 0.056, 0.062), vec3(0.007, 0.008, 0.01), pow(min(up * 1.6, 1.0), 0.5));
+    dark += vec3(0.1, 0.09, 0.08) * pow(toSun, 6.0) * (1.0 - up);
     return mix(evening, dark, night);
   }
 `;
@@ -83,7 +83,9 @@ export function makeIceMaterial() {
 
         float fine = 1.0 - smoothstep(20.0, 110.0, distant);
         float broad = noise(place * vec3(0.09, 0.05, 0.09));
-        float middle = noise(place * vec3(0.6, 0.3, 0.6) + broad * 3.0);
+        // Far away, the small patterns give way to great ones, or they would only flicker.
+        float remote = smoothstep(90.0, 320.0, distant);
+        float middle = mix(noise(place * vec3(0.6, 0.3, 0.6) + broad * 3.0), noise(place * vec3(0.045, 0.03, 0.045)), remote);
         float grain = fine > 0.0 ? noise(place * 5.5) : 0.5;
         vec3 bumps = vec3(noise(place * 0.85 + 11.0), noise(place * 0.85 + 37.0), noise(place * 0.85 + 71.0)) - 0.5;
         vec3 small = fine > 0.0 ? vec3(noise(place * 4.0), noise(place * 4.0 + 19.0), noise(place * 4.0 + 43.0)) - 0.5 : vec3(0.0);
@@ -91,28 +93,28 @@ export function makeIceMaterial() {
 
         // Old snow lies on whatever faces up. The rest is bare ice, in bands that were once summers.
         float snow = smoothstep(0.68, 0.92, flatWay.y + (middle - 0.5) * 0.25);
-        float bands = smoothstep(0.35, 0.75, noise(vec3(place.x * 0.02, place.y * 0.55 + broad * 5.0, place.z * 0.02)));
+        float bands = smoothstep(0.35, 0.75, mix(noise(vec3(place.x * 0.02, place.y * 0.55 + broad * 5.0, place.z * 0.02)), noise(vec3(place.x * 0.004, place.y * 0.06, place.z * 0.004)), remote));
         float cracks = 1.0 - smoothstep(0.0, 0.05, abs(noise(place * vec3(0.35, 0.16, 0.35) + 5.0) - 0.5));
         float down = clamp(-place.y / 110.0, 0.0, 1.0);
-        vec3 pale = mix(vec3(0.5, 0.68, 0.78), vec3(0.13, 0.42, 0.66), down);
-        vec3 deep = mix(vec3(0.2, 0.4, 0.54), vec3(0.015, 0.13, 0.33), down);
+        vec3 pale = mix(vec3(0.76, 0.785, 0.805), vec3(0.5, 0.525, 0.55), down);
+        vec3 deep = mix(vec3(0.38, 0.405, 0.43), vec3(0.13, 0.142, 0.158), down);
         vec3 ice = mix(deep, pale, clamp(bands * 0.6 + middle * 0.35 + cracks * 0.3 * fine, 0.0, 1.0));
-        vec3 white = vec3(0.74, 0.81, 0.87) * (0.88 + 0.2 * grain * fine);
+        vec3 white = vec3(0.82, 0.835, 0.85) * (0.88 + 0.2 * grain * fine);
         vec3 body = mix(ice, white, snow);
 
         // The sky gets in from above, and less of it the deeper down.
         float open = place.y > -0.5 ? 1.0 : 0.05 + 0.95 * exp(place.y / 34.0);
         vec3 skyLight = airColour(vec3(0.0, 0.7, 0.0)) * 2.3 + airColour(vec3(0.6, 0.12, 0.5)) * 0.8;
         vec3 colour = body * skyLight * open * (0.55 + 0.45 * normal.y);
-        colour += body * vec3(0.022, 0.036, 0.062) * night * smoothstep(-6.0, 0.0, place.y);
+        colour += body * vec3(0.05, 0.053, 0.058) * night * smoothstep(-6.0, 0.0, place.y);
         // What little light there is deep down has come through the ice.
-        colour += ice * vec3(0.05, 0.17, 0.3) * (0.16 + 0.5 * middle * bands) * smoothstep(0.1, 0.8, down) * (1.0 - snow * 0.6);
+        colour += ice * vec3(0.17, 0.182, 0.2) * (0.3 + 0.55 * middle * bands) * smoothstep(0.1, 0.8, down) * (1.0 - snow * 0.6);
 
         // Low sun: it only reaches the top of the east wall, over the west rim.
         float over = place.y + max(0.0, place.x + 66.0) * 0.27 + (broad - 0.5) * 7.0;
         float lit = place.y > -0.3 ? 1.0 : smoothstep(-1.5, 2.0, over);
         float sunny = max(dot(normal, sunWay), 0.0) * lit * (1.0 - smoothstep(0.0, 0.7, night));
-        colour += body * vec3(2.3, 1.35, 0.78) * sunny;
+        colour += body * vec3(1.5, 1.38, 1.22) * sunny;
 
         // The keeper's lamps, waking outwards from the relay.
         float reached = 1.0 - smoothstep(wake - 30.0, wake, length(place - vec3(-40.0, -110.0, -184.0)));
@@ -120,7 +122,7 @@ export function makeIceMaterial() {
           float near = lampGlow(place, 3.5);
           float far = lampGlow(place, 130.0);
           float inside = smoothstep(-0.2, -2.5, place.y);
-          colour += reached * inside * (body * vec3(1.6, 0.78, 0.3) * near * 1.7 + ice * vec3(0.24, 0.72, 1.25) * far * (0.1 + 0.32 * bands * middle + 0.2 * middle * middle));
+          colour += reached * inside * (body * vec3(1.5, 0.95, 0.5) * near * 1.5 + ice * vec3(0.92, 0.86, 0.78) * far * (0.1 + 0.32 * bands * middle + 0.2 * middle * middle));
         }
 
         for (int i = 0; i < 3; i++) {
@@ -142,7 +144,7 @@ export function makeIceMaterial() {
         colour += vec3(0.7, 0.85, 1.0) * step(0.985, hash(floor(place * 26.0))) * snow * fine * (sunny + torchOn * cone * 3.0 / (3.0 + reach)) * 0.7;
 
         // Down in the canyon the far end fades into blue, and up on the ice into the sky.
-        vec3 air = mix(airColour(vec3(-toEye.x, max(-toEye.y, 0.0), -toEye.z)), vec3(0.02, 0.07, 0.13) + vec3(0.3, 0.2, 0.12) * reached * 0.3, smoothstep(0.0, -55.0, place.y) * 0.85);
+        vec3 air = mix(airColour(vec3(-toEye.x, max(-toEye.y, 0.0), -toEye.z)), vec3(0.055, 0.06, 0.066) + vec3(0.3, 0.26, 0.21) * reached * 0.3, smoothstep(0.0, -55.0, place.y) * 0.85);
         colour = mix(colour, air, 1.0 - exp(-distant * mix(0.00055, 0.0021, smoothstep(0.0, -60.0, place.y))));
         gl_FragColor = vec4(colour, 1.0);
         #include <tonemapping_fragment>
@@ -179,8 +181,8 @@ export function makeSkyMaterial(picture: THREE.Texture) {
         vec2 sheet = look.xz / (up + 0.12);
         float veil = noise(vec3(sheet * vec2(0.5, 2.1), 1.0)) * 0.6 + noise(vec3(sheet * vec2(1.4, 6.0), 4.0)) * 0.4;
         float toSun = max(dot(look, sunWay), 0.0);
-        colour += mix(vec3(0.2, 0.2, 0.24), vec3(1.0, 0.6, 0.35), pow(toSun, 3.0)) * smoothstep(0.42, 0.8, veil) * smoothstep(0.02, 0.2, up) * 0.42 * (1.0 - night);
-        colour += vec3(1.0, 0.86, 0.62) * smoothstep(0.99955, 0.9998, dot(look, sunWay)) * 6.0 * (1.0 - night);
+        colour += mix(vec3(0.2, 0.205, 0.215), vec3(0.8, 0.74, 0.66), pow(toSun, 3.0)) * smoothstep(0.42, 0.8, veil) * smoothstep(0.02, 0.2, up) * 0.42 * (1.0 - night);
+        colour += vec3(1.0, 0.95, 0.86) * smoothstep(0.99955, 0.9998, dot(look, sunWay)) * 6.0 * (1.0 - night);
 
         vec3 cell = floor(look * 210.0);
         float star = step(0.9965, hash(cell)) * smoothstep(0.5, 0.0, length(fract(look * 210.0) - 0.5));
@@ -233,7 +235,7 @@ export function makeLampMaterial() {
         float r = length(gl_PointCoord - 0.5) * 2.0;
         if (r > 1.0 || on <= 0.0) discard;
         float glow = pow(1.0 - r, 3.0) * 0.55 + smoothstep(0.24, 0.08, r) * 1.1;
-        gl_FragColor = vec4(vec3(1.0, 0.5, 0.16) * glow * on * exp(-far * 0.0011), 1.0);
+        gl_FragColor = vec4(vec3(1.0, 0.68, 0.36) * glow * on * exp(-far * 0.0011), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }

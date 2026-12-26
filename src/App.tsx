@@ -340,7 +340,7 @@ export default function App() {
     canyon: {
       name: "All well",
       place: "Mann's planet",
-      about: "Climb down an ice canyon with one battery, and wake the relay buried at the bottom.",
+      about: "Climb down an ice canyon with one battery, and find out who is still at the bottom.",
       going: canyonProgress ? `All well. ${canyonCheckpoints[canyonProgress.checkpoint]}.` : null,
       back: canyonCheckpoints[(canyon.current ?? newCanyon).checkpoint],
       restart: () => playCanyon(newCanyon),
@@ -528,7 +528,7 @@ export default function App() {
                     : mission === "rings"
                       ? { id: "go", label: "Go down", detail: "About five minutes. It's best with sound on.", onSelect: chosen.restart }
                       : mission === "canyon"
-                        ? { id: "go", label: "Set down", detail: "About four minutes, all on foot. Ultron talks you through it.", onSelect: chosen.restart }
+                        ? { id: "go", label: "Set down", detail: "About five minutes, all on foot. Ultron talks you through it.", onSelect: chosen.restart }
                         : { id: "go", label: "Fly in", detail: "The flight takes about half a minute. Ultron talks you through the rest.", onSelect: chosen.restart },
                 { id: "back", label: "Not yet", detail: "Back to the title.", onSelect: closePanel }
               ]}
@@ -553,8 +553,8 @@ export default function App() {
                 </div>
               ) : mission === "canyon" ? (
                 <div className="briefing">
-                  <p>Relay Five lies buried at the bottom of an ice canyon on Mann's planet. Every morning it reports that all is well, and nobody believes it any more.</p>
-                  <p>You have one battery with six cells. The relay needs three. The other three can keep you warm on the way down, at the heaters the last keeper left behind.</p>
+                  <p>Mann's planet is ice all the way up, even the clouds. At the bottom of a canyon lies a base, Relay Five. Every morning it reports that all is well, and nobody believes it any more.</p>
+                  <p>You have one battery with six cells. The relay needs three. The other three can keep you warm on the way down, at the heaters the keeper left behind.</p>
                   <p>Frost on your visor means you are getting cold. The marker always shows the way.</p>
                 </div>
               ) : (
