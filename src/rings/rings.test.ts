@@ -251,6 +251,17 @@ describe("guidance", () => {
     expect(climbing.hint).toBe("Nose up, to the wormhole");
   });
 
+  it("counts the tone as found within a second of saying to hold it, even if the nose wanders", () => {
+    const player = new Player(from("drift"));
+    player.wait(5);
+    player.state.ship.yaw += toneOffset(player.state).yaw - 0.15;
+    player.state.ship.pitch = 0;
+    player.step();
+    expect(player.hint).toBe("Hold it there");
+    player.wait(1, { turnX: 0.15 });
+    expect(player.state.fixes).toBe(1);
+  });
+
   it("lets the player keep the lamps without waiting", () => {
     const player = new Player(from("drift"));
     player.until(canAnswer, 300);

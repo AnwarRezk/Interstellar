@@ -72,7 +72,7 @@ export class RingsGuide {
     }
     const burnKey = input.boost || input.moveY > 0.3;
     const listening = phase === "drift" && state.silent;
-    if (guided && listening && quiet && state.fix <= 0 && !state.burning && !state.fixes && phaseTime > this.nextBearing) {
+    if (guided && listening && quiet && state.fix <= 0 && !state.burning && !state.fixes && state.held === 0 && phaseTime > this.nextBearing) {
       this.nextBearing = phaseTime + 9;
       tell(state, ultron(whereIsTone(state)));
     }
@@ -99,7 +99,7 @@ export class RingsGuide {
     }
 
     const lined = Math.hypot(toneOffset(state).yaw, toneOffset(state).pitch) < 0.5;
-    const towardsTone = wayTo(toneOffset(state), toneWindow);
+    const towardsTone = state.held > 0 ? "Hold it there" : wayTo(toneOffset(state), toneWindow);
     const wanted = phase === "arrive" ? [lessons.steer] : listening && !state.fixes ? [lessons.turn] : [];
     const taught = this.coach.step(wanted, true, input, dt, (line) => tell(state, line));
     if (phase === "arrive") return taught ?? (!burnKey && speed(state) < 230 && state.ship.y > 900 ? { control: "boost", verb: "Hold the burn" } : null);

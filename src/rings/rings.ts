@@ -230,6 +230,11 @@ function steerShip(state: RingsState, input: InputFrame, assist: boolean, dt: nu
   if (assist) {
     ship.roll += (between(ship.steering.yawRate * 0.42, -0.36, 0.36) - ship.roll) * towards(2.4, dt);
     const handsOff = Math.abs(ship.steering.yawRate) + Math.abs(ship.steering.pitchRate) < 0.05;
+    if (handsOff && state.silent && phase === "drift") {
+      // Close to the tone, the ship settles onto it by itself.
+      const off = toneOffset(state);
+      if (Math.abs(off.yaw) < 0.35) ship.yaw += off.yaw * towards(1.1, dt);
+    }
     if (handsOff && phase === "drift") ship.pitch -= ship.pitch * towards(0.35, dt);
     if (phase === "cross") {
       // Let go, and the ship looks for the middle by itself, a little lazily.
@@ -367,7 +372,8 @@ function stepListen(state: RingsState, dt: number) {
   const before = Math.floor((state.elapsed - dt) / toneEvery);
   if (Math.floor(state.elapsed / toneEvery) > before) state.tones += 1;
   state.fix = Math.max(0, state.fix - dt);
-  const on = state.silent && state.noise < 0.2 && wide < toneWindow;
+  // Once the nose is on the tone it may wander a little.
+  const on = state.silent && state.noise < 0.2 && wide < toneWindow * (state.held > 0 ? 1.8 : 1);
   state.held = on ? state.held + dt : Math.max(0, state.held - dt * 2);
   if (state.held < 0.6) return;
   // The marker only starts to fade once the nose or the burn leaves the tone.
