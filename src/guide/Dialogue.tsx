@@ -40,14 +40,27 @@ function Portrait({ speaker }: { speaker: Speaker }) {
     <svg className="portrait" viewBox="0 0 96 96" aria-hidden="true">
       {speaker === "Ultron" ? (
         <>
+          {/* Our own machine, built like the Godwit: a squat enamel head, an orange cap, and two unequal lenses. */}
           <rect width="96" height="96" fill="#17383b" />
-          <circle cx="50" cy="45" r="31" fill="#23595a" />
-          {/* A godwit: the wading bird the ship is named after. */}
-          <path d="M96 96H30c2-14 8-22 17-27 5-3 5-9 3-14-3-9 2-20 13-22 12-2 21 7 21 19 0 9-3 14 0 22 2 6 6 10 12 13z" fill="#cfe6d8" />
-          <path d="M96 96H52c3-9 9-14 17-17 6-2 9-7 9-13 2 9 7 15 18 18z" fill="#8dbba9" />
-          <path d="M52 46C36 46 20 43 5 34c15 13 31 18 47 19z" fill="#ff9a4d" />
-          <circle cx="63" cy="46" r="4.2" fill="#10282a" />
-          <circle cx="64.4" cy="44.6" r="1.4" fill="#fff" />
+          <circle cx="48" cy="46" r="38" fill="#23595a" />
+          <path d="M34 96V78h28v18z" fill="#0f2628" />
+          <path d="M34 84h28M34 91h28" stroke="#3d7a78" strokeWidth="2.4" />
+          <path d="M67 23 79 8" stroke="#cfe6d8" strokeWidth="3" strokeLinecap="round" />
+          <circle cx="80" cy="7.5" r="4" fill="#ffc76e" />
+          <rect x="7" y="41" width="12" height="22" rx="5" fill="#d9702f" />
+          <rect x="77" y="41" width="12" height="22" rx="5" fill="#d9702f" />
+          <rect x="13" y="22" width="70" height="58" rx="23" fill="#e9e2cf" />
+          <path d="M60 80c14-3 23-11 23-23V45c0-13-8-21-18-23 9 14 10 41-5 58z" fill="#c3bca6" />
+          <path d="M14 38c2-10 11-16 22-16h24c11 0 20 6 22 16z" fill="#ff9a4d" />
+          <path d="M43 22h10v16H43z" fill="#17383b" />
+          <circle cx="36" cy="52" r="14.5" fill="#17383b" />
+          <circle cx="36" cy="52" r="10" fill="#6fd0c0" />
+          <circle cx="36" cy="52" r="4.6" fill="#0f2628" />
+          <circle cx="40" cy="47.5" r="2.6" fill="#fff" />
+          <circle cx="64" cy="53" r="9" fill="#17383b" />
+          <circle cx="64" cy="53" r="5.2" fill="#6fd0c0" />
+          <circle cx="65.5" cy="51" r="1.6" fill="#fff" />
+          <path d="M41 72h18" stroke="#17383b" strokeWidth="3.4" strokeLinecap="round" />
         </>
       ) : speaker === "Okafor" ? (
         <>
