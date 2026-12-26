@@ -361,7 +361,7 @@ canvas {
 }
 
 .danger.hot {
-  box-shadow: inset 0 0 180px 30px rgba(255, 122, 30, 0.7);
+  box-shadow: inset 0 0 200px 10px rgba(255, 122, 30, 0.42);
 }
 
 .time-passed {

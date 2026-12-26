@@ -1,4 +1,4 @@
-/** The music for First collection. Written by tools/score/compose.py, which also says what each piece is for. */
+/** The music for First collection and Jupiter drop. Written by tools/score/compose.py, which also says what each piece is for. */
 export interface Piece {
   /** Files that play together. The second one is a layer that comes and goes. */
   files: [string] | [string, string];
@@ -8,7 +8,7 @@ export interface Piece {
   next: PieceName[];
 }
 
-export type PieceName = "quay" | "air" | "quiet" | "orbit" | "awayHome" | "awayShort";
+export type PieceName = "quay" | "air" | "quiet" | "orbit" | "awayHome" | "awayShort" | "fall" | "skim" | "night" | "thrownVoices" | "thrownHiss";
 
 const file = {
   quay: new URL("../assets/score/quay.mp3", import.meta.url).href,
@@ -18,7 +18,15 @@ const file = {
   orbit: new URL("../assets/score/orbit.mp3", import.meta.url).href,
   orbitLine: new URL("../assets/score/orbit-line.mp3", import.meta.url).href,
   awayHome: new URL("../assets/score/away-home.mp3", import.meta.url).href,
-  awayShort: new URL("../assets/score/away-short.mp3", import.meta.url).href
+  awayShort: new URL("../assets/score/away-short.mp3", import.meta.url).href,
+  fall: new URL("../assets/score/fall.mp3", import.meta.url).href,
+  fallNear: new URL("../assets/score/fall-near.mp3", import.meta.url).href,
+  skim: new URL("../assets/score/skim.mp3", import.meta.url).href,
+  skimBurn: new URL("../assets/score/skim-burn.mp3", import.meta.url).href,
+  night: new URL("../assets/score/night.mp3", import.meta.url).href,
+  nightStar: new URL("../assets/score/night-star.mp3", import.meta.url).href,
+  thrownVoices: new URL("../assets/score/thrown-voices.mp3", import.meta.url).href,
+  thrownHiss: new URL("../assets/score/thrown-hiss.mp3", import.meta.url).href
 };
 
 export const pieces: Record<PieceName, Piece> = {
@@ -27,7 +35,12 @@ export const pieces: Record<PieceName, Piece> = {
   quiet: { files: [file.quiet], round: null, next: ["orbit"] },
   orbit: { files: [file.orbit, file.orbitLine], round: 72, next: ["awayHome", "awayShort"] },
   awayHome: { files: [file.awayHome], round: null, next: [] },
-  awayShort: { files: [file.awayShort], round: null, next: [] }
+  awayShort: { files: [file.awayShort], round: null, next: [] },
+  fall: { files: [file.fall, file.fallNear], round: 64, next: ["skim"] },
+  skim: { files: [file.skim, file.skimBurn], round: 40, next: ["night"] },
+  night: { files: [file.night, file.nightStar], round: 36, next: ["thrownVoices", "thrownHiss"] },
+  thrownVoices: { files: [file.thrownVoices], round: null, next: [] },
+  thrownHiss: { files: [file.thrownHiss], round: null, next: [] }
 };
 
 /** What should be heard now. */

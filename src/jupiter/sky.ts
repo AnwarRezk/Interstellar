@@ -154,7 +154,13 @@ export function makeSkyMaterial() {
         } else {
           colour = stars(look);
           float toSun = dot(look, sun);
-          colour += vec3(1.0, 0.9, 0.75) * (smoothstep(0.99985, 0.99995, toSun) * 12.0 + pow(max(toSun, 0.0), 1500.0) * 1.5 + pow(max(toSun, 0.0), 40.0) * 0.12);
+          // The sun: a small hard disc, a tight glow, and a wide faint one. It reddens as it touches the edge of Jupiter.
+          float off = acos(clamp(toSun, -1.0, 1.0));
+          float edge = sun.y + sqrt(max(1.0 - 1.0 / (up * up), 0.0));
+          vec3 low = mix(vec3(1.0, 0.4, 0.14), vec3(1.0, 0.86, 0.68), smoothstep(-0.02, 0.22, edge));
+          float risen = smoothstep(-0.035, 0.01, edge);
+          colour += vec3(1.0, 0.95, 0.88) * smoothstep(0.0125, 0.0095, off) * 14.0 * risen;
+          colour += low * (0.05 / (1.0 + pow(off * 34.0, 2.2)) * 14.0 + 0.1 * exp(-off * 5.0)) * risen;
           // The thin line of air along the edge. It burns orange where the sun is just behind it.
           vec3 closest = vec3(0.0, up, 0.0) + look * max(-b, 0.0);
           float over = (length(closest) - 1.0) / 0.0022;

@@ -1,9 +1,10 @@
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
-import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { fallSlope } from "./path";
-import { glideSpeed, radiation, type DropState } from "./drop";
+import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { flashRate, flashSpread, standing } from "./clouds";
+import { fallSlope, radius } from "./path";
+import { glideSpeed, nosePitch, radiation, type DropState } from "./drop";
 import { skyUniforms } from "./sky";
 
 type StateRef = React.RefObject<DropState>;
@@ -71,6 +72,129 @@ export function Threads({ state }: { state: StateRef }) {
     lines.visible = uniforms.strength.value > 0.01;
   });
   return <primitive object={lines} />;
+}
+
+/** Air so hot that it shines. It piles up under the nose and streams back past the ship. */
+export function HotAir({ state }: { state: StateRef }) {
+  const { mesh, uniforms } = useMemo(() => {
+    const values = { heat: { value: 0 }, time: { value: 0 }, globe: skyUniforms.globe };
+    const material = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      uniforms: values,
+      vertexShader: /* glsl */ `
+        varying vec3 on, out_, seen;
+        void main() {
+          on = position;
+          // Behind the wings the shell opens into a tail.
+          vec3 place = position;
+          float back = max(position.z, 0.0);
+          place.z += back * back * 0.8;
+          out_ = normalize(mat3(modelMatrix) * (normal / vec3(8.6, 3.2, 10.5)));
+          vec4 there = modelMatrix * vec4(place * vec3(8.6, 3.2, 10.5), 1.0);
+          seen = there.xyz - cameraPosition;
+          gl_Position = projectionMatrix * viewMatrix * there;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float heat, time;
+        uniform sampler2D globe;
+        varying vec3 on, out_, seen;
+        void main() {
+          float round_ = atan(on.y, on.x) / 6.2831853;
+          float broad = texture2D(globe, vec2(round_ * 2.0, on.z * 0.16 - time * 0.9)).g;
+          float fine = texture2D(globe, vec2(round_ * 7.0, on.z * 0.3 - time * 2.3)).b;
+          float streak = smoothstep(0.34, 0.75, broad * 0.6 + fine * 0.4);
+          // Soft at the outline, or it would look like a bubble.
+          float turned = 1.0 - abs(dot(normalize(out_), normalize(seen)));
+          float rim = turned * smoothstep(1.0, 0.45, turned) * 1.6;
+          // Hottest in front and underneath, gone at the end of the tail.
+          float front = smoothstep(0.95, -0.7, on.z);
+          float under = 0.35 + 0.65 * smoothstep(0.5, -0.7, on.y);
+          float bright = heat * rim * (0.12 + 1.2 * streak * streak) * front * under;
+          vec3 colour = mix(vec3(1.0, 0.24, 0.05), vec3(1.0, 0.72, 0.5), clamp(bright * 1.3, 0.0, 1.0));
+          gl_FragColor = vec4(colour * bright * 0.62, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `
+    });
+    const made = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), material);
+    made.position.set(0, -0.4, 0);
+    made.frustumCulled = false;
+    made.renderOrder = 4;
+    return { mesh: made, uniforms: values };
+  }, []);
+  useFrame(() => {
+    const now = state.current;
+    uniforms.heat.value = now.heat;
+    uniforms.time.value = now.elapsed;
+    mesh.visible = now.heat > 0.02;
+    mesh.rotation.set(nosePitch(now), now.ship.yaw, now.ship.roll, "YXZ");
+  });
+  return <primitive object={mesh} />;
+}
+
+/** Now and then a tower's flash comes with a bolt down its side. */
+export function Bolts({ state }: { state: StateRef }) {
+  const { group, bolts } = useMemo(() => {
+    const shape = (seed: number) => {
+      const pick = (salt: number) => Math.abs(Math.sin(seed * 91.7 + salt * 47.3) * 43758.5453) % 1;
+      const parts: THREE.BufferGeometry[] = [];
+      const crack = (from: THREE.Vector3, fall: number, width: number, salt: number) => {
+        const joints = [from];
+        for (let step = 1; step <= 9; step += 1) {
+          const last = joints[step - 1];
+          joints.push(new THREE.Vector3(last.x + (pick(salt + step) - 0.5) * 0.26, last.y - (fall / 9) * (0.6 + 0.8 * pick(salt + step + 20)), last.z + (pick(salt + step + 40) - 0.3) * 0.12));
+        }
+        const line = new THREE.CurvePath<THREE.Vector3>();
+        joints.slice(1).forEach((joint, index) => line.add(new THREE.LineCurve3(joints[index], joint)));
+        parts.push(new THREE.TubeGeometry(line, 36, width, 4));
+        return joints;
+      };
+      const main = crack(new THREE.Vector3(0, 0.8, 0.9), 0.8, 0.014, 1);
+      crack(main[3], 0.35, 0.007, 100);
+      crack(main[5], 0.25, 0.006, 200);
+      return mergeGeometries(parts);
+    };
+    const shapes = [1, 2, 3].map(shape);
+    const made = shapes.map((geometry) => {
+      const material = new THREE.MeshBasicMaterial({ color: "#c9d6ff", transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      return { mesh, material };
+    });
+    const all = new THREE.Group();
+    all.add(...made.map(({ mesh }) => mesh));
+    return { group: all, bolts: made };
+  }, []);
+  useFrame(() => {
+    const { ship, along, phase, elapsed } = state.current;
+    bolts.forEach(({ mesh }) => (mesh.visible = false));
+    if ((phase !== "dark" && phase !== "out" && phase !== "skim") || skyUniforms.day.value > 0.15) return;
+    let used = 0;
+    standing.forEach((tower, index) => {
+      const ahead = tower.at - along;
+      if (used === bolts.length || ahead < 1500 || ahead > 15000) return;
+      const beat = elapsed * flashRate + tower.own * flashSpread;
+      const since = (beat % 1) / flashRate;
+      // About one flash in three.
+      if (since > 0.4 || (Math.floor(beat) * 7 + index * 5) % 3 !== 0) return;
+      const { mesh, material } = bolts[used];
+      used += 1;
+      // It flickers twice and is gone.
+      material.color.set("#c9d6ff").multiplyScalar(2.4 * Math.exp(-since * 9) + 1.4 * Math.exp(-(((since - 0.2) / 0.05) ** 2)));
+      mesh.visible = true;
+      mesh.position.set(tower.x - ship.x, -(ahead * ahead) / (2 * radius) - ship.y, -ahead);
+      // On the side that faces the ship.
+      mesh.rotation.y = Math.atan2(-mesh.position.x, ahead);
+      mesh.scale.set(tower.size, tower.height, tower.size);
+    });
+  });
+  return <primitive object={group} />;
 }
 
 /** White specks where fast particles hit the camera. They thicken as the radiation does. */

@@ -14,7 +14,7 @@ import { CloudLayer } from "./clouds";
 import { DropGuide } from "./guide";
 import { musicFor } from "./music";
 import { radius } from "./path";
-import { Amalthea, Specks, Threads } from "./Scene";
+import { Amalthea, Bolts, HotAir, Specks, Threads } from "./Scene";
 import { instruments } from "./script";
 import { makeSkyMaterial, skyUniforms, updateSky } from "./sky";
 
@@ -226,6 +226,8 @@ export const JupiterMission = memo(function JupiterMission({ input, audio, start
       <directionalLight ref={sunLight} />
       <pointLight ref={glow} position={[0, -9, -16]} color="#ff7a2e" distance={60} />
       <Threads state={state} />
+      <Bolts state={state} />
+      <HotAir state={state} />
       <Amalthea state={state} />
       <Specks state={state} />
       <Ship ref={ship} speed={engines.speed} boost={engines.boost} />

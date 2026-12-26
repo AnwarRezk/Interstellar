@@ -11,6 +11,10 @@ const long = 136000;
 const fadeFrom = 7000;
 const fadeTo = 17000;
 
+/** A tower flashes this many times a second, and its own number shifts it by up to this many flashes. */
+export const flashRate = 0.36;
+export const flashSpread = 7;
+
 /** How much smaller than the picture the clouds are drawn, and how many steps each ray may take. They are soft, so it hardly shows. */
 const detail: Record<Quality, { scale: number; steps: number }> = {
   low: { scale: 0.4, steps: 44 },
@@ -59,12 +63,15 @@ function makeBillows(size = 64) {
   return texture;
 }
 
+/** Every tower has a number of its own, which sets when it flashes. It is kept as one byte in the map, so it is rounded the same way here. */
+export const standing = [...towers, ...scenery].map((tower, index) => ({ ...tower, own: Math.floor(((index * 0.618) % 1) * 255) / 255 }));
+
 /** For every place: how far the nearest tower is (3 of its own sizes at most), how high it stands, its size, and a number of its own. */
 function makeTowerMap(cell = 125) {
   const columns = (halfWide * 2) / cell;
   const rows = long / cell;
   const data = new Uint8Array(columns * rows * 4).fill(255);
-  [...towers, ...scenery].forEach((tower, index) => {
+  standing.forEach((tower) => {
     const reach = tower.size * 3;
     const [x0, x1] = [tower.x - reach, tower.x + reach].map((x) => Math.floor((x + halfWide) / cell));
     const [y0, y1] = [tower.at - reach, tower.at + reach].map((at) => Math.floor(at / cell));
@@ -72,7 +79,7 @@ function makeTowerMap(cell = 125) {
       for (let x = Math.max(0, x0); x <= Math.min(columns - 1, x1); x += 1) {
         const far = Math.hypot((x + 0.5) * cell - halfWide - tower.x, (y + 0.5) * cell - tower.at) / reach;
         const spot = (y * columns + x) * 4;
-        if (far * 255 < data[spot]) data.set([far * 255, (tower.height / 6000) * 255, (tower.size / 2000) * 255, ((index * 0.618) % 1) * 255], spot);
+        if (far * 255 < data[spot]) data.set([far * 255, (tower.height / 6000) * 255, (tower.size / 2000) * 255, Math.round(tower.own * 255)], spot);
       }
   });
   const texture = new THREE.DataTexture(data, columns, rows);
@@ -243,7 +250,7 @@ export class CloudLayer {
             vec3 shone = colour * (warm * lit * onward * (1.25 - 1.05 * cloud.y) + mix(vec3(0.34, 0.3, 0.3), vec3(0.4, 0.27, 0.18), low) * open * 0.75) * day;
             shone += colour * vec3(0.022, 0.036, 0.065) * (0.4 + open);
             // Lightning: slow flashes from inside the towers, once it is dark enough to see them.
-            float beat = time * 0.36 + tower.a * 7.0;
+            float beat = time * ${flashRate} + tower.a * ${flashSpread.toFixed(1)};
             float part = fract(beat);
             float flash = smoothstep(0.0, 0.03, part) * exp(-part * 7.0) + 0.5 * smoothstep(0.2, 0.23, part) * exp(-max(part - 0.2, 0.0) * 9.0);
             float deep = tower.r * 3.0;

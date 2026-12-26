@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { pieces, type PieceName } from "../audio/pieces";
 import { idleInput, type InputFrame } from "../input/frame";
 import { canCover, createDrop, goal, leavingSpeed, nextRow, starOffset, stepDrop, waypoint, type Checkpoint, type DropState, type Phase } from "./drop";
 import { DropGuide } from "./guide";
+import { musicFor } from "./music";
 import { fallAlong, fallHeight, fallSlope, fallStart, lowHeight, radius } from "./path";
 import { parseSave } from "./save";
 
@@ -219,6 +221,28 @@ describe("guidance", () => {
     const player = new Player(from("out"));
     player.wait(26);
     expect(player.heard.join()).toContain("should be up and to the right from here");
+  });
+});
+
+describe("music", () => {
+  it("has every next piece loading before it is needed, and ends with the voices only if they were saved", () => {
+    [true, false].forEach((voices) => {
+      const heard: PieceName[] = [];
+      const player = new Player(from("fall"));
+      while (player.state.phase !== "complete") {
+        player.follow();
+        if (canCover(player.state)) player.step({ interact: voices });
+        const { piece, layer } = musicFor(player.state);
+        expect(layer).toBeGreaterThanOrEqual(0);
+        expect(layer).toBeLessThanOrEqual(1);
+        if (layer > 0) expect(pieces[piece!].files).toHaveLength(2);
+        const before = heard[heard.length - 1];
+        if (piece === before) continue;
+        if (before) expect(pieces[before].next).toContain(piece);
+        heard.push(piece!);
+      }
+      expect(heard).toEqual(["fall", "skim", "night", voices ? "thrownVoices" : "thrownHiss"]);
+    });
   });
 });
 
