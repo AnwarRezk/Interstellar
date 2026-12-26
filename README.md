@@ -106,7 +106,7 @@ python tools/score/compose.py
 
 ## Jupiter drop
 
-The second mission, in plain shapes for now: fall towards Jupiter, skim its clouds for speed, and fly the night side by eye while the radiation knocks out the radio, the range, the marker and Pell's cameras. Everything is drawn relative to the ship, and Jupiter, its ring, the sun and Saturn are worked out in the sky shader. The path and the clouds are in `src/jupiter/path.ts`, the rules in `src/jupiter/drop.ts`. Its music is borrowed from First collection.
+The second mission: fall towards Jupiter, skim its clouds for speed, and fly the night side by eye while the radiation knocks out the radio, the range, the marker and Pell's cameras. Everything is drawn relative to the ship, and Jupiter, its ring, the sun and Saturn are worked out in the sky shader. The clouds close by are drawn as volumes at a lower resolution (`src/jupiter/clouds.ts`) and laid over it. Jupiter's map is our own, painted by `python tools/jupiter/bake_clouds.py`. The path and where the storm clouds stand are in `src/jupiter/path.ts`, the rules in `src/jupiter/drop.ts`. Its music is borrowed from First collection.
 
 ## Relay Four
 

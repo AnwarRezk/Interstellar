@@ -4,6 +4,7 @@ import type { InputFrame } from "../input/frame";
 import { smoother, type Cue, type Goal } from "../mission/mission";
 import {
   darkEnd,
+  fallAlong,
   fallHeight,
   fallSlope,
   fallStart,
@@ -15,6 +16,7 @@ import {
   saturnSide,
   skimEnd,
   skyWay,
+  track,
   towers,
   type Place
 } from "./path";
@@ -42,7 +44,7 @@ export interface DropState {
   elapsed: number;
   phaseTime: number;
   ship: DropShip;
-  /** How far round Jupiter, in radians, and how far over the clouds since the skim began. */
+  /** How far round Jupiter, in radians, and how far over the clouds since the skim began (less than 0 before it). */
   turn: number;
   along: number;
   /** Speed compared with a plain glide. */
@@ -80,7 +82,9 @@ export interface DropSnapshot {
 
 /** Radians a second round Jupiter at a plain glide. */
 export const turnRate = 0.034;
-export const glideSpeed = turnRate * radius;
+/** Slower on the way down, so there is time to look and to choose. */
+const fallRate = 0.0272;
+export const glideSpeed = turnRate * track;
 const choiceOpens = 23;
 const choiceCloses = 43;
 export const burnSeconds = 27;
@@ -115,10 +119,10 @@ function restore(state: DropState, instrument: Instrument, cues: Cue[]) {
 }
 
 const beginning: Record<Checkpoint, { turn: number; along: number; row: number }> = {
-  fall: { turn: fallStart, along: 0, row: 0 },
+  fall: { turn: fallStart, along: fallAlong(fallStart), row: 0 },
   skim: { turn: 0, along: 0, row: 0 },
-  dark: { turn: skimEnd, along: skimEnd * radius, row: rows.findIndex((row) => row.at > skimEnd * radius) },
-  out: { turn: darkEnd, along: darkEnd * radius, row: rows.length }
+  dark: { turn: skimEnd, along: skimEnd * track, row: rows.findIndex((row) => row.at > skimEnd * track) },
+  out: { turn: darkEnd, along: darkEnd * track, row: rows.length }
 };
 
 export function createDrop(from: DropSnapshot = { checkpoint: "fall", elapsed: 0 }): DropState {
@@ -191,7 +195,7 @@ export function radiation(state: DropState) {
   if (phase === "burn") return Math.max(0, 0.22 - phaseTime * 0.03);
   if (phase !== "fall") return phase === "skim" ? 0.4 : 0.24;
   const out = ship.y / radius;
-  return out > 1 ? Math.max(0, 1 - (out - 1) / 2.1) ** 1.5 : 0.4 + 0.6 * Math.max(0, (out - 0.025) / 0.975);
+  return out > 0.6 ? Math.max(0, 1 - (out - 0.6) / 1.2) ** 1.5 : 0.4 + 0.6 * Math.max(0, (out - 0.005) / 0.595);
 }
 
 const towards = (rate: number, dt: number) => 1 - Math.exp(-dt * rate);
@@ -396,7 +400,7 @@ function stepBurn(state: DropState, dt: number, cues: Cue[]) {
   ship.roll -= ship.roll * settle;
   state.heat -= state.heat * settle;
   state.pace += (2.2 - state.pace) * towards(0.4, dt);
-  ship.y += 1150 * smoother(Math.min(1, phaseTime / 6)) * dt;
+  ship.y += 5750 * smoother(Math.min(1, phaseTime / 9)) * dt;
   if (passed(5.5)) restore(state, "range", cues);
   if (passed(6.7)) restore(state, "marker", cues);
   if (passed(7.9)) {
@@ -436,7 +440,9 @@ export function stepDrop(state: DropState, input: InputFrame, { assist }: { assi
   if (state.phase === "burn") {
     state.burning = true;
     // Round far enough to meet the sun, and no further.
-    state.turn += (0.066 * smoother(Math.min(1, state.phaseTime / 4)) * (1 - 0.8 * smoother(between((state.phaseTime - 8) / 6, 0, 1)))) * dt;
+    const round = 0.066 * smoother(Math.min(1, state.phaseTime / 4)) * (1 - 0.8 * smoother(between((state.phaseTime - 8) / 6, 0, 1))) * dt;
+    state.turn += round;
+    state.along += glideSpeed * state.pace * dt + round * radius * smoothstep(state.ship.y, 2000, 40000);
     stepBurn(state, dt, cues);
     return cues;
   }
@@ -447,8 +453,10 @@ export function stepDrop(state: DropState, input: InputFrame, { assist }: { assi
   steerShip(state, input, assist, dt);
   // The last star hangs still for as long as it takes to find it.
   const slow = state.phase === "out" ? 0.04 + 0.96 * Math.exp(-state.phaseTime * 0.7) : 1;
-  state.turn += turnRate * state.pace * slow * dt;
-  if (state.phase !== "fall") state.along += glideSpeed * state.pace * dt;
+  const rate = state.phase === "fall" ? fallRate + (turnRate - fallRate) * smoothstep(state.turn, -0.3, 0) : turnRate;
+  state.turn += rate * state.pace * slow * dt;
+  if (state.phase === "fall") state.along = fallAlong(state.turn);
+  else state.along += glideSpeed * state.pace * dt;
   moveShip(state, assist, dt);
 
   if (state.phase === "fall") stepFall(state, input, dt, cues);

@@ -1,99 +1,12 @@
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { fallSlope, overClouds, radius, towers } from "./path";
+import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { fallSlope } from "./path";
 import { glideSpeed, radiation, type DropState } from "./drop";
 import { skyUniforms } from "./sky";
 
 type StateRef = React.RefObject<DropState>;
-
-/** More clouds outside the lane, only to look at. */
-const scenery = Array.from({ length: 34 }, (_, index) => {
-  const pick = (salt: number) => Math.abs(Math.sin(index * 127.1 + salt * 311.7) * 43758.5453) % 1;
-  return { at: 9000 + index * 3300 + pick(1) * 1500, x: (index % 2 ? 1 : -1) * (4600 + pick(2) * 5200), size: 700 + pick(3) * 900, height: 1500 + pick(4) * 2200 };
-});
-const standing = [...towers, ...scenery];
-
-/** Storm clouds in plain shapes. They follow the curve of Jupiter, and flash from inside at night. */
-export function Towers({ state }: { state: StateRef }) {
-  const { mesh, place } = useMemo(() => {
-    // A stack of round lumps, narrow in the middle and spread out at the top, one unit wide and one high.
-    const lumps = [
-      [0, 0.05, 0, 0.95],
-      [0.35, 0.2, 0.2, 0.55],
-      [-0.4, 0.24, -0.1, 0.5],
-      [0.05, 0.38, -0.2, 0.62],
-      [-0.12, 0.56, 0.18, 0.58],
-      [0.2, 0.7, 0, 0.6],
-      [-0.3, 0.82, -0.1, 0.55],
-      [0.42, 0.88, 0.15, 0.48],
-      [0, 0.92, 0, 0.7]
-    ].map(([x, y, z, size]) => new THREE.IcosahedronGeometry(size, 3).scale(1, 0.24, 1).translate(x, y - 0.1, z));
-    const geometry = mergeGeometries(lumps);
-    geometry.setAttribute("seed", new THREE.InstancedBufferAttribute(Float32Array.from(standing, (_, index) => (index * 0.618) % 1), 1));
-    const material = new THREE.ShaderMaterial({
-      uniforms: { sun: skyUniforms.sun, time: skyUniforms.time, globe: skyUniforms.globe, day: skyUniforms.day },
-      vertexShader: /* glsl */ `
-        attribute float seed;
-        varying vec3 out_, seen, on;
-        varying float pick;
-        void main() {
-          pick = seed;
-          on = position;
-          vec4 place = instanceMatrix * vec4(position, 1.0);
-          out_ = normalize(mat3(instanceMatrix) * (normal / vec3(1.0, 9.0, 1.0)));
-          seen = place.xyz - cameraPosition;
-          gl_Position = projectionMatrix * viewMatrix * place;
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        uniform vec3 sun;
-        uniform float time, day;
-        uniform sampler2D globe;
-        varying vec3 out_, seen, on;
-        varying float pick;
-        void main() {
-          vec3 normal = normalize(out_);
-          float rough = texture2D(globe, vec2(on.x * 0.4 + on.z * 0.3 + pick, on.y * 0.9)).b;
-          float light = smoothstep(-0.35, 0.9, dot(normal, sun) + (rough - 0.5) * 0.9);
-          vec3 warm = mix(vec3(1.0, 0.45, 0.2), vec3(1.0, 0.95, 0.88), smoothstep(0.0, 0.4, sun.y));
-          vec3 colour = mix(vec3(0.3, 0.19, 0.15), vec3(1.0, 0.94, 0.85), light) * warm * day;
-          // At night: a dim blue outline all the time, and slow flashes from inside.
-          float beat = time * 0.36 + pick * 7.0;
-          float share = fract(beat);
-          float flash = smoothstep(0.0, 0.03, share) * exp(-share * 7.0) + 0.5 * smoothstep(0.2, 0.23, share) * exp(-max(share - 0.2, 0.0) * 9.0);
-          float edge = pow(1.0 - abs(dot(normal, normalize(seen))), 2.0);
-          vec3 inside = vec3(0.55, 0.62, 1.0) * flash * (0.35 + rough) * (1.0 - 0.5 * abs(on.y - 0.6));
-          colour += (vec3(0.02, 0.035, 0.07) * (0.5 + rough) + vec3(0.05, 0.09, 0.16) * edge + inside) * (1.0 - day);
-          gl_FragColor = vec4(colour, 1.0);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }
-      `
-    });
-    const made = new THREE.InstancedMesh(geometry, material, standing.length);
-    made.frustumCulled = false;
-    return { mesh: made, place: { matrix: new THREE.Matrix4(), at: new THREE.Vector3(), lean: new THREE.Quaternion(), size: new THREE.Vector3(), side: new THREE.Vector3(1, 0, 0) } };
-  }, []);
-
-  useFrame(() => {
-    const { ship, along, phase } = state.current;
-    mesh.visible = phase !== "fall" && phase !== "burn";
-    if (!mesh.visible) return;
-    standing.forEach((tower, index) => {
-      const ahead = tower.at - along;
-      const near = ahead > -6000 && ahead < 21500;
-      const { x, y, z } = overClouds(ship, ahead, tower.x, 0);
-      place.at.set(x, y, z);
-      place.lean.setFromAxisAngle(place.side, -ahead / radius);
-      place.size.set(tower.size, tower.height, tower.size).multiplyScalar(near ? 1 : 0);
-      mesh.setMatrixAt(index, place.matrix.compose(place.at, place.lean, place.size));
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-  });
-  return <primitive object={mesh} />;
-}
 
 const threads = 200;
 const room = 240;
@@ -209,23 +122,56 @@ export function Specks({ state }: { state: StateRef }) {
   return <primitive object={mesh} />;
 }
 
-/** The moon Io, close by as the fall begins. */
-export function Io({ state }: { state: StateRef }) {
+/** Amalthea, a small red moon shaped like a potato, close by as the fall begins. It shows how big Jupiter is. */
+export function Amalthea({ state }: { state: StateRef }) {
   const moon = useRef<THREE.Mesh>(null);
+  const rock = useMemo(() => {
+    const geometry = new THREE.IcosahedronGeometry(1, 24);
+    const points = geometry.getAttribute("position");
+    const colours = new Float32Array(points.count * 3);
+    const at = new THREE.Vector3();
+    const red = new THREE.Color("#8d4a30");
+    const pale = new THREE.Color("#c79a78");
+    const shade = new THREE.Color();
+    const craters = Array.from({ length: 46 }, (_, index) => {
+      const up = 1 - (2 * (index + 0.5)) / 46;
+      const round = index * 2.4 + Math.sin(index * 7.3);
+      const flat = Math.sqrt(1 - up * up);
+      return { way: new THREE.Vector3(Math.cos(round) * flat, up, Math.sin(round) * flat), size: 0.1 + 0.32 * Math.abs(Math.sin(index * 12.9)) ** 3 };
+    });
+    for (let index = 0; index < points.count; index += 1) {
+      at.fromBufferAttribute(points, index).normalize();
+      let height = 1 + 0.09 * Math.sin(at.x * 3.1 + 1) * Math.sin(at.y * 2.7) + 0.06 * Math.sin(at.z * 5.3 + at.x * 4) + 0.02 * Math.sin(at.y * 13 + at.z * 9);
+      let bowl = 0;
+      craters.forEach(({ way, size }) => {
+        const far = at.distanceTo(way) / size;
+        if (far < 1.4) bowl += (far < 1 ? far * far - 1 : (1.4 - far) * 0.5) * size * 0.28;
+      });
+      height += bowl;
+      shade.copy(red).lerp(pale, THREE.MathUtils.clamp(0.25 + bowl * 9 + 0.2 * Math.sin(at.x * 9 + at.y * 7), 0, 1)).toArray(colours, index * 3);
+      points.setXYZ(index, at.x * height * 1.45, at.y * height * 0.75, at.z * height * 0.85);
+    }
+    geometry.setAttribute("color", new THREE.BufferAttribute(colours, 3));
+    // The points of neighbouring faces are joined, so the light runs smoothly over them.
+    geometry.deleteAttribute("normal");
+    geometry.deleteAttribute("uv");
+    const joined = mergeVertices(geometry, 1e-4);
+    joined.computeVertexNormals();
+    return joined;
+  }, []);
   useFrame(() => {
     const { phase, phaseTime, turn } = state.current;
     if (!moon.current) return;
     moon.current.visible = phase === "fall" && phaseTime < 24;
     // It drifts past on the right and falls behind.
     const slope = fallSlope(turn);
-    const ahead = 9500 - phaseTime * 560;
-    moon.current.position.set(3600 + phaseTime * 30, Math.sin(slope) * ahead + 900, -Math.cos(slope) * ahead);
-    moon.current.rotation.y = phaseTime * 0.01;
+    const ahead = 7000 - phaseTime * 420;
+    moon.current.position.set(2100 + phaseTime * 30, Math.sin(slope) * ahead + 700, -Math.cos(slope) * ahead);
+    moon.current.rotation.set(0.5, phaseTime * 0.012, 0.3);
   });
   return (
-    <mesh ref={moon} visible={false}>
-      <sphereGeometry args={[850, 48, 32]} />
-      <meshStandardMaterial color="#e0c65a" roughness={1} />
+    <mesh ref={moon} geometry={rock} scale={360} visible={false}>
+      <meshStandardMaterial vertexColors roughness={1} />
     </mesh>
   );
 }

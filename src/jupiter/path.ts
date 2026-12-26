@@ -3,11 +3,16 @@
  * and is 0 at the lowest point. Heights and sideways places are in units, with Jupiter `radius` units across its middle.
  * Everything that is drawn sits relative to the ship: x is right, y is away from Jupiter, and -z is forward.
  */
-export const radius = 40000;
+export const radius = 200000;
 export const kmPerUnit = 71492 / radius;
+/**
+ * How far over the clouds one radian of `turn` is worth, low down. The clouds pass slower than the curve of Jupiter asks for,
+ * because at the true speed nobody could steer round anything.
+ */
+export const track = 40000;
 /** Height of the skim above the cloud tops. */
 export const lowHeight = 1000;
-export const fallStart = -2.1;
+export const fallStart = -1.7;
 export const skimEnd = 1.3;
 export const darkEnd = 2.8;
 /** Where the sun stands, on the same circle as `turn`. */
@@ -21,8 +26,19 @@ export const ringRadius = 1.76;
 const eccentricity = 1.02;
 
 export const fallHeight = (turn: number) => ((radius + lowHeight) * (1 + eccentricity)) / (1 + eccentricity * Math.cos(turn)) - radius;
-/** How steeply the fall points down at Jupiter, in radians. */
-export const fallSlope = (turn: number) => Math.atan2(eccentricity * Math.sin(turn), 1 + eccentricity * Math.cos(turn));
+/**
+ * How steeply the nose points down at Jupiter, in radians: at the lowest point of the fall, which is where the ship is going,
+ * and a little inside the edge of Jupiter while that is far away.
+ */
+export const fallSlope = (turn: number) => {
+  if (turn > -1e-4) return 0;
+  const lowest = radius + lowHeight;
+  const inside = 0.14 * Math.min(1, turn * turn * 3);
+  return -Math.atan2(radius + fallHeight(turn) - lowest * Math.cos(turn), -lowest * Math.sin(turn)) - inside;
+};
+
+/** Where the falling ship is over the clouds. It passes them at full speed far up, and settles to the speed of the skim. */
+export const fallAlong = (turn: number) => track * turn + ((radius - track) * turn ** 3) / (turn * turn + 0.6);
 
 export interface Place {
   x: number;
@@ -34,16 +50,6 @@ export interface Place {
 export function skyWay(at: number, turn: number, side = 0): Place {
   const level = Math.sqrt(1 - side * side);
   return { x: side, y: Math.cos(at - turn) * level, z: -Math.sin(at - turn) * level };
-}
-
-/** Where something above the clouds is, seen from the ship, with the curve of Jupiter taken into account. */
-export function overClouds(ship: { x: number; y: number }, ahead: number, x: number, height: number): Place {
-  const angle = ahead / radius;
-  return {
-    x: x - ship.x,
-    y: (radius + height) * Math.cos(angle) - radius - ship.y,
-    z: -(radius + height) * Math.sin(angle)
-  };
 }
 
 /** Storm clouds that stand up above the deck. Each row leaves one way through. */
@@ -82,3 +88,10 @@ export const towers: Tower[] = rows.flatMap((row, index) =>
     .filter((side) => row.sides === "both" || (row.sides === "left") === (side === -1))
     .map((side) => ({ at: row.at, x: row.gap + side * (gapHalfWidth + row.size), size: row.size, height: 2750 + row.size * 0.4, row: index }))
 );
+
+/** More clouds outside the lane, only to look at. */
+export const scenery: Omit<Tower, "row">[] = Array.from({ length: 60 }, (_, index) => {
+  const pick = (salt: number) => Math.abs(Math.sin(index * 127.1 + salt * 311.7) * 43758.5453) % 1;
+  const size = 600 + pick(3) * 1000;
+  return { at: 5000 + index * 2100 + pick(1) * 1500, x: (index % 2 ? 1 : -1) * (4300 + size * 0.5 + pick(2) ** 1.5 * 9500), size, height: 900 + pick(4) * 2700 };
+});

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { idleInput, type InputFrame } from "../input/frame";
 import { canCover, createDrop, goal, leavingSpeed, nextRow, starOffset, stepDrop, waypoint, type Checkpoint, type DropState, type Phase } from "./drop";
 import { DropGuide } from "./guide";
-import { fallHeight, fallSlope, fallStart, lowHeight, radius } from "./path";
+import { fallAlong, fallHeight, fallSlope, fallStart, lowHeight, radius } from "./path";
 import { parseSave } from "./save";
 
 const dt = 1 / 60;
@@ -75,7 +75,13 @@ describe("the fall", () => {
   it("runs smoothly from far away down to the clouds", () => {
     expect(fallHeight(0)).toBeCloseTo(lowHeight);
     expect(fallSlope(0)).toBeCloseTo(0);
-    expect(fallHeight(fallStart) / radius).toBeGreaterThan(3);
+    expect(fallHeight(fallStart) / radius).toBeGreaterThan(1);
+    expect(fallAlong(0)).toBeCloseTo(0);
+    for (let turn = fallStart; turn < -0.01; turn += 0.01) {
+      expect(fallHeight(turn + 0.01)).toBeLessThan(fallHeight(turn));
+      expect(fallSlope(turn + 0.01)).toBeGreaterThan(fallSlope(turn));
+      expect(fallAlong(turn + 0.01)).toBeGreaterThan(fallAlong(turn));
+    }
   });
 });
 
@@ -172,7 +178,7 @@ describe("Jupiter drop", () => {
       player.follow();
       const { ship, turn } = player.state;
       expect(Math.abs(ship.x - before.x)).toBeLessThan(15);
-      if (!falling) expect(Math.abs(ship.y - before.y)).toBeLessThan(65);
+      if (!falling) expect(Math.abs(ship.y - before.y)).toBeLessThan(110);
       expect(Math.abs(ship.yaw - before.yaw)).toBeLessThan(0.03);
       expect(Math.abs(ship.pitch - before.pitch)).toBeLessThan(0.03);
       expect(turn - before.turn).toBeLessThan(0.0012);

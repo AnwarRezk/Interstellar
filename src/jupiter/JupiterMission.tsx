@@ -10,10 +10,11 @@ import type { InputManager } from "../input/InputManager";
 import type { Goal } from "../mission/mission";
 import type { HudView } from "../mission/MissionHud";
 import { burnSeconds, createDrop, goal, nosePitch, snapshot, stepDrop, waypoint, type DropSnapshot, type DropState } from "./drop";
+import { CloudLayer } from "./clouds";
 import { DropGuide } from "./guide";
 import { musicFor } from "./music";
 import { radius } from "./path";
-import { Io, Specks, Threads, Towers } from "./Scene";
+import { Amalthea, Specks, Threads } from "./Scene";
 import { instruments } from "./script";
 import { makeSkyMaterial, skyUniforms, updateSky } from "./sky";
 
@@ -85,6 +86,7 @@ export const JupiterMission = memo(function JupiterMission({ input, audio, start
   const sent = useRef("");
   const [engines, setEngines] = useState({ speed: 0, boost: false });
   const sky = useMemo(makeSkyMaterial, []);
+  const clouds = useMemo(() => new CloudLayer(), []);
   const colours = useMemo(
     () => ({ sun: new THREE.Color("#fff1de"), low: new THREE.Color("#ff8a45"), night: new THREE.Color("#33507c"), bounce: new THREE.Color("#c79a6c"), dark: new THREE.Color("#18243c") }),
     []
@@ -94,8 +96,9 @@ export const JupiterMission = memo(function JupiterMission({ input, audio, start
     () => () => {
       camera.up.set(0, 1, 0);
       sky.dispose();
+      clouds.dispose();
     },
-    [camera, sky]
+    [camera, clouds, sky]
   );
 
   useFrame((_, rawDt) => {
@@ -159,12 +162,13 @@ export const JupiterMission = memo(function JupiterMission({ input, audio, start
     const level = Math.cos(angle);
     const back = held.back + away * 14 + gone * 190;
     const side = held.yaw + away * 0.22;
+    // The ship falls nearly straight down at first, so the top of the picture follows the nose and not the sky.
+    camera.up.set(Math.sin(side) * Math.sin(angle), level, Math.cos(side) * Math.sin(angle));
     camera.position
       .set(Math.sin(side) * level * back, -Math.sin(angle) * back, Math.cos(side) * level * back)
-      .addScaledVector(new THREE.Vector3(Math.sin(side) * Math.sin(angle), level, Math.cos(side) * Math.sin(angle)), 7.5 + away * 1.5);
+      .addScaledVector(camera.up, 7.5 + away * 1.5);
     const reach = 15 + away * 10;
     const shake = (jolt.current * 0.4 + heat * 0.12 + (now.burning ? 0.04 : 0)) * motion;
-    camera.up.set(0, 1, 0);
     camera.lookAt(
       -Math.sin(side) * level * reach + Math.sin(time * 71) * shake,
       Math.sin(angle) * reach + Math.sin(time * 83 + 2) * shake,
@@ -173,6 +177,7 @@ export const JupiterMission = memo(function JupiterMission({ input, audio, start
     camera.rotateZ(held.roll * (1 - away));
 
     updateSky(now, camera.position.y, dt);
+    clouds.draw(gl, camera as THREE.PerspectiveCamera, now, input.settings.quality);
     const day = skyUniforms.day.value;
     const sun = skyUniforms.sun.value;
     if (sunLight.current) {
@@ -220,9 +225,8 @@ export const JupiterMission = memo(function JupiterMission({ input, audio, start
       <hemisphereLight ref={skyLight} />
       <directionalLight ref={sunLight} />
       <pointLight ref={glow} position={[0, -9, -16]} color="#ff7a2e" distance={60} />
-      <Towers state={state} />
       <Threads state={state} />
-      <Io state={state} />
+      <Amalthea state={state} />
       <Specks state={state} />
       <Ship ref={ship} speed={engines.speed} boost={engines.boost} />
     </>

@@ -566,6 +566,8 @@ canvas {
   font-size: 15px;
   font-weight: 620;
   text-align: center;
+  /* Readable on black space and on bright clouds alike. */
+  text-shadow: 0 0 3px rgba(5, 6, 7, 0.95), 0 0 10px rgba(5, 6, 7, 0.8);
   will-change: transform;
 }
 
@@ -577,7 +579,7 @@ canvas {
   width: 40px;
   height: 40px;
   fill: #ffb35c;
-  filter: drop-shadow(0 0 6px rgba(255, 140, 50, 0.7));
+  filter: drop-shadow(0 0 2px rgba(5, 6, 7, 0.8)) drop-shadow(0 0 6px rgba(255, 140, 50, 0.7));
 }
 
 .way .point {
