@@ -74,8 +74,9 @@ export function Sky() {
     [picture]
   );
   useFrame(({ camera }) => mesh.current?.position.copy(camera.position));
+  // Drawn after everything solid, so clouds hidden behind the station cost nothing.
   return (
-    <mesh ref={mesh} material={material} frustumCulled={false} renderOrder={-10}>
+    <mesh ref={mesh} material={material} frustumCulled={false} renderOrder={9}>
       <sphereGeometry args={[1, 32, 20]} />
     </mesh>
   );

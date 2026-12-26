@@ -151,8 +151,11 @@ function subStep(character: Character, input: InputFrame, jump: boolean, around:
   }
 
   const braced = around.holding || character.climbing;
-  const windX = braced ? 0 : around.windX;
-  const windZ = braced ? 0 : around.windZ;
+  // Someone standing still leans into the wind and is hardly moved by it.
+  const standing = character.grounded && moveX === 0 && moveY === 0;
+  const push = braced ? 0 : standing ? 0.15 : 1;
+  const windX = around.windX * push;
+  const windZ = around.windZ * push;
   moveSideways(character, "x", (character.vx + windX) * dt, around.solids);
   moveSideways(character, "z", (character.vz + windZ) * dt, around.solids);
   moveVertically(character, character.vy * dt, around.solids);

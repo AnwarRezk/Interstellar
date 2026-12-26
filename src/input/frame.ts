@@ -15,6 +15,8 @@ export interface InputFrame {
   interact: boolean;
   jump: boolean;
   takeoff: boolean;
+  /** Asks what to do now. */
+  goal: boolean;
 }
 
 export const idleInput: InputFrame = {
@@ -28,7 +30,8 @@ export const idleInput: InputFrame = {
   interactHeld: false,
   interact: false,
   jump: false,
-  takeoff: false
+  takeoff: false,
+  goal: false
 };
 
 export function deadzone(value: number, zone = 0.16) {

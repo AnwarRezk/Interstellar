@@ -2,14 +2,14 @@ import type { Settings } from "../settings/settings";
 import { keyName, type Action } from "./bindings";
 import { deadzone, type InputFrame } from "./frame";
 
-type Pressable = "interact" | "jump" | "takeoff" | "pause";
+type Pressable = "interact" | "jump" | "takeoff" | "goal" | "pause";
 
 const mouseRadiansPerPixel = 0.0022;
 /** A single mouse event larger than this is a browser glitch on lock, not a hand movement. */
 const maxMouseStep = 250;
 
 /** Standard gamepad mapping: https://w3c.github.io/gamepad/#remapping */
-const pad = { a: 0, b: 1, x: 2, y: 3, lt: 6, rt: 7, start: 9 };
+const pad = { a: 0, b: 1, x: 2, y: 3, up: 12, lt: 6, rt: 7, start: 9 };
 
 export class InputManager {
   settings: Settings;
@@ -25,6 +25,8 @@ export class InputManager {
   private mouseX = 0;
   private mouseY = 0;
   private lockRefused = false;
+  /** Where the free mouse is, from -1 to 1 across the picture. Only used when the browser won't hold the mouse. */
+  private cursor = { x: 0, y: 0 };
   private element: HTMLElement | null = null;
 
   constructor(settings: Settings) {
@@ -39,6 +41,8 @@ export class InputManager {
     window.addEventListener("mousemove", this.onMouseMove);
     element.addEventListener("click", this.lock);
     document.addEventListener("pointerlockchange", this.onLockChange);
+    document.addEventListener("pointerlockerror", this.onLockRefused);
+    document.documentElement.addEventListener("mouseleave", this.onMouseLeave);
     return () => {
       window.removeEventListener("keydown", this.onKeyDown);
       window.removeEventListener("keyup", this.onKeyUp);
@@ -46,6 +50,8 @@ export class InputManager {
       window.removeEventListener("mousemove", this.onMouseMove);
       element.removeEventListener("click", this.lock);
       document.removeEventListener("pointerlockchange", this.onLockChange);
+      document.removeEventListener("pointerlockerror", this.onLockRefused);
+      document.documentElement.removeEventListener("mouseleave", this.onMouseLeave);
       if (document.pointerLockElement === element) document.exitPointerLock();
       this.element = null;
       this.clear();
@@ -57,12 +63,18 @@ export class InputManager {
     if (!this.element || document.pointerLockElement === this.element) return;
     try {
       const request = this.element.requestPointerLock() as Promise<void> | undefined;
-      request?.catch(() => {
-        this.lockRefused = true;
-      });
+      request?.catch(this.onLockRefused);
     } catch {
       this.lockRefused = true;
     }
+  };
+
+  private onLockRefused = () => {
+    this.lockRefused = true;
+  };
+
+  private onMouseLeave = () => {
+    this.cursor = { x: 0, y: 0 };
   };
 
   unlock() {
@@ -93,6 +105,7 @@ export class InputManager {
       if (this.isBound("interact", event.code)) this.pressed.add("interact");
       if (this.isBound("jump", event.code)) this.pressed.add("jump");
       if (this.isBound("takeoff", event.code)) this.pressed.add("takeoff");
+      if (this.isBound("goal", event.code)) this.pressed.add("goal");
     }
     this.held.add(event.code);
     if (Object.values(this.settings.bindings).some((codes) => codes.includes(event.code))) event.preventDefault();
@@ -111,6 +124,10 @@ export class InputManager {
     const locked = document.pointerLockElement === this.element;
     if (!locked && !this.lockRefused) return;
     if (Math.abs(event.movementX) > maxMouseStep || Math.abs(event.movementY) > maxMouseStep) return;
+    if (!locked && this.element) {
+      const box = this.element.getBoundingClientRect();
+      this.cursor = { x: ((event.clientX - box.left) / box.width) * 2 - 1, y: ((event.clientY - box.top) / box.height) * 2 - 1 };
+    }
     this.mouseX += event.movementX;
     this.mouseY += event.movementY;
   };
@@ -120,6 +137,10 @@ export class InputManager {
     const locked = document.pointerLockElement === this.element;
     // Escape releases the mouse before any key event reaches the page, so treat release as pause.
     if (this.wasLocked && !locked) this.onInterrupted?.();
+    if (locked) {
+      this.lockRefused = false;
+      this.cursor = { x: 0, y: 0 };
+    }
     this.wasLocked = locked;
   };
 
@@ -143,6 +164,7 @@ export class InputManager {
     };
     press("jump", pad.a);
     press("takeoff", pad.y);
+    press("goal", pad.up);
     press("pause", pad.start);
     const interactHeld = press("interact", pad.x);
     const state = {
@@ -174,18 +196,28 @@ export class InputManager {
     const padMoveX = device ? (mode === "flight" ? device.rightX : device.leftX) : 0;
     const padMoveY = device ? (mode === "flight" ? device.throttle : device.leftY) : 0;
 
+    // A free mouse stops at the edge of the picture, so resting it there keeps turning.
+    const edge = (place: number) => Math.sign(place) * Math.max(0, (Math.abs(place) - 0.7) / 0.3);
+    const free = this.lockRefused && !this.usingPad;
+    const edgeX = free ? edge(this.cursor.x) : 0;
+    const edgeY = free ? -edge(this.cursor.y) * 0.6 * invert : 0;
+    // With flight assist the ship banks by itself, so left and right steer. Without it they roll.
+    const sideways = clampUnit(this.axis("right", "left") + padMoveX);
+    const sidewaysTurns = mode === "flight" && this.settings.flightAssist;
+
     const frame: InputFrame = {
       aimX: this.mouseX * scale,
       aimY: -this.mouseY * scale * invert,
-      turnX: clampUnit(this.axis("yawRight", "yawLeft") + padTurnX),
-      turnY: clampUnit(this.axis("pitchUp", "pitchDown") + padTurnY * invert),
-      moveX: clampUnit(this.axis("right", "left") + padMoveX),
+      turnX: clampUnit(this.axis("yawRight", "yawLeft") + padTurnX + edgeX + (sidewaysTurns ? sideways : 0)),
+      turnY: clampUnit(this.axis("pitchUp", "pitchDown") + padTurnY * invert + edgeY),
+      moveX: sidewaysTurns ? 0 : sideways,
       moveY: clampUnit(this.axis("forward", "back") + padMoveY),
       boost: this.down("boost") || Boolean(device?.boost),
       interactHeld: this.down("interact") || Boolean(device?.interactHeld),
       interact: this.pressed.has("interact"),
       jump: this.pressed.has("jump"),
-      takeoff: this.pressed.has("takeoff")
+      takeoff: this.pressed.has("takeoff"),
+      goal: this.pressed.has("goal")
     };
     this.mouseX = 0;
     this.mouseY = 0;
@@ -204,6 +236,7 @@ export class InputManager {
         jump: "A",
         takeoff: "Y",
         boost: "B",
+        goal: "D-pad up",
         look: flying ? "Left stick" : "Right stick",
         move: "Left stick",
         forward: flying ? "RT" : "Left stick",

@@ -1,5 +1,5 @@
 import type { InputFrame } from "../input/frame";
-import { landingRange, landingSpeed, makeStormShip, stepStormShip, type StormShip } from "../flight/storm";
+import { autoLandRange, landingRange, landingSpeed, makeStormShip, stepStormShip, type StormShip } from "../flight/storm";
 import { body, makeCharacter, stepCharacter, type Character } from "./character";
 import { controlRoom, hall, hallFloor, ladders, padCentre, platformTop, pumpOrder, solids, spots, type Box, type SpotId } from "./level";
 import type { Line } from "../guide/cast";
@@ -22,6 +22,21 @@ export type Checkpoint = "approach" | "secured" | "pumped" | "aligned";
 export type FailReason = "sea" | "fall" | "flooded" | "sunk" | "crash";
 export type Cue = "use" | "breaker" | "pump" | "fault" | "door" | "gust" | "radio" | "bridge" | "land" | "thump" | "done" | "fail";
 
+/** Where the ship was, and how it moved, when the autopilot took it. */
+export interface Landing {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  /** Seconds to get above the pad. */
+  over: number;
+}
+
 export interface MissionState {
   phase: Phase;
   checkpoint: Checkpoint;
@@ -30,7 +45,8 @@ export interface MissionState {
   elapsed: number;
   phaseTime: number;
   ship: StormShip;
-  landingFrom: { x: number; y: number; z: number; yaw: number; pitch: number; roll: number } | null;
+  landing: Landing | null;
+  touchedDown: boolean;
   character: Character;
   breakerOn: boolean;
   pumpsStarted: number;
@@ -57,7 +73,9 @@ export interface MissionSnapshot {
 export const daysPerSecond = 1;
 export const escapeSeconds = 110;
 export const bridgeBreaksAt = 50;
-const landingSeconds = 5;
+const hoverHeight = 11;
+const descendSeconds = 4;
+const settleSeconds = 1.4;
 export const liftoffSeconds = 14;
 const dishSeconds = 14;
 const letterSeconds = 18;
@@ -79,8 +97,10 @@ export function createMission(from: MissionSnapshot = { checkpoint: "approach", 
     elapsed: from.elapsed,
     phaseTime: 0,
     ship: makeStormShip(-1250, 240, 520, Math.atan2(-(padCentre.x + 1250), -(padCentre.z - 520))),
-    landingFrom: null,
-    character: makeCharacter(-28.2, 0, 2, 0),
+    landing: null,
+    touchedDown: from.checkpoint !== "approach",
+    // Facing the tie-down, with the ship on the right.
+    character: makeCharacter(-28.2, 0, 1.2, Math.PI),
     breakerOn: false,
     pumpsStarted: 0,
     flood: floodStart,
@@ -181,26 +201,36 @@ export function guideSpot(state: MissionState): SpotId | null {
   }
 }
 
-export function objective(state: MissionState): string {
+export interface Goal {
+  /** What to do now. */
+  title: string;
+  /** Where, or why. */
+  detail: string;
+}
+
+export function goal(state: MissionState): Goal | null {
   switch (state.phase) {
     case "approach":
-      return "Find the orange light and land beside it";
-    case "landing":
-      return "Setting down";
+      return { title: "Land on Relay Four", detail: "Fly to the orange light. The Godwit sets itself down when you get close." };
     case "secure":
-      return "Lash the ship to the pad";
+      return { title: "Tie down the ship", detail: "The orange pin on the deck, before the wind takes the Godwit." };
     case "breaker":
-      return "Restore power in the pump hall";
-    case "pumps":
-      return "Start the three pumps in the order on the wall";
+      return { title: "Turn the power on", detail: "The breaker is in the pump hall, down the stairs at the far end of the bridge." };
+    case "pumps": {
+      const left = pumpOrder.slice(state.pumpsStarted).map((id) => id.slice(-1));
+      return {
+        title: `Start pump ${left[0]}`,
+        detail: left.length > 1 ? `Then ${left.slice(1).join(", then ")}. The water has to go down before the control room opens.` : "The last one. Then the control room opens."
+      };
+    }
     case "log":
-      return "Read the log in the control room";
+      return { title: "Read the crew log", detail: "Up the stairs and through the orange door. It's on the left-hand desk." };
     case "dish":
-      return "Climb the mast and turn the dish";
+      return { title: "Turn the dish", detail: "Up the ladder to the roof, then up the mast. Without the dish, no message gets home." };
     case "escape":
-      return "Get back to the ship";
+      return { title: "Get back to the ship", detail: "The station is sinking. The letters in the control room are up to you." };
     default:
-      return "";
+      return null;
   }
 }
 
@@ -313,51 +343,100 @@ function useSpot(state: MissionState, id: SpotId, cues: Cue[]) {
   }
 }
 
+/** Speed away from the pad. Turning back needs more time. */
+function awayFromPad(ship: StormShip) {
+  const [x, z] = [ship.x - parked.x, ship.z - parked.z];
+  const speed = (-Math.sin(ship.yaw) * x - Math.cos(ship.yaw) * z) / Math.max(1, Math.hypot(x, z));
+  return Math.max(0, speed * ship.speed);
+}
+
 function stepApproach(state: MissionState, input: InputFrame, options: MissionOptions, dt: number, cues: Cue[]) {
   const { ship } = state;
-  if (canLand(state) && input.interact) {
-    state.landingFrom = { x: ship.x, y: ship.y, z: ship.z, yaw: ship.yaw, pitch: ship.pitch, roll: ship.roll };
+  // Close in, the assisted ship lands itself, so nobody circles the pad looking for the right moment.
+  if (canLand(state) && (input.interact || (options.assist && padDistance(state) < autoLandRange))) {
+    const level = Math.cos(ship.pitch) * ship.speed;
+    state.landing = {
+      ...{ x: ship.x, y: ship.y, z: ship.z, yaw: ship.yaw, pitch: ship.pitch, roll: ship.roll },
+      vx: -Math.sin(ship.yaw) * level,
+      vy: Math.sin(ship.pitch) * ship.speed,
+      vz: -Math.cos(ship.yaw) * level,
+      over: Math.min(6.5, 2.4 + Math.hypot(ship.x - parked.x, ship.y - hoverHeight, ship.z - parked.z) / 16 + awayFromPad(ship) * 0.045)
+    };
     enter(state, "landing");
     cues.push("use");
     return;
   }
   stepStormShip(ship, input, { assist: options.assist, padDistance: padDistance(state), seaLevel: state.seaLevel, time: state.elapsed }, dt);
+  if (options.assist) {
+    // Lift the ship over the station instead of letting it fly into the mast.
+    const near = Math.max(0, 1 - Math.hypot(Math.max(0, Math.abs(ship.x - 3) - 13), Math.max(0, Math.abs(ship.z) - 11)) / 30);
+    const safe = 27 * near;
+    if (ship.y < safe) ship.y += (safe - ship.y) * (1 - Math.exp(-dt * 3.2));
+  }
   if (ship.y < state.seaLevel + 1.2) fail(state, "crash", cues);
   const overStation = ship.x > -12 && ship.x < 18 && Math.abs(ship.z) < 14 && ship.y < 20;
   const overPad = Math.abs(ship.x - padCentre.x) < 12 && Math.abs(ship.z) < 12 && ship.y < 2;
   if (overStation || overPad) fail(state, "crash", cues);
 }
 
-const smooth = (value: number) => value * value * (3 - 2 * value);
+/** Starts and ends without any speed or any jolt. */
+const smoother = (value: number) => value * value * value * (value * (value * 6 - 15) + 10);
 const shortAngle = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
+/** Eases from a moving start to a standstill, keeping the speed the ship came in with. */
+function glide(from: number, speed: number, to: number, share: number, seconds: number) {
+  const left = 1 - share;
+  // A quintic with no acceleration at either end.
+  const carry = share * left * left * left * (1 + 3 * share);
+  return from + (to - from) * smoother(share) + speed * seconds * carry;
+}
+
+export const landingSeconds = (landing: Landing) => landing.over + descendSeconds + settleSeconds;
+
 function stepLanding(state: MissionState, cues: Cue[]) {
-  const from = state.landingFrom!;
+  const from = state.landing!;
   const { ship } = state;
-  const across = smooth(Math.min(1, state.phaseTime / (landingSeconds * 0.6)));
-  const down = smooth(Math.min(1, Math.max(0, state.phaseTime / landingSeconds - 0.45) / 0.55));
-  const hover = Math.max(from.y, 14);
-  ship.x = from.x + (parked.x - from.x) * across;
-  ship.z = from.z + (parked.z - from.z) * across;
-  ship.y = from.y + (hover - from.y) * across + (parked.y - hover) * down;
-  ship.yaw = from.yaw + shortAngle(-from.yaw) * across;
-  ship.pitch = from.pitch * (1 - across);
-  ship.roll = shortAngle(from.roll) * (1 - across);
-  ship.speed = landingSpeed * (1 - across);
-  if (state.phaseTime >= landingSeconds) {
+  const time = state.phaseTime;
+  const across = Math.min(1, time / from.over);
+  // The descent starts while the ship is still easing to a stop, so it never hangs still in the air.
+  const down = Math.min(1, Math.max(0, (time - from.over * 0.86) / (descendSeconds + from.over * 0.14)));
+  ship.x = glide(from.x, from.vx, parked.x, across, from.over);
+  ship.z = glide(from.z, from.vz, parked.z, across, from.over);
+  ship.y = Math.max(glide(from.y, from.vy, hoverHeight, across, from.over), parked.y + 1.5) + (parked.y - hoverHeight) * smoother(down);
+  const turned = smoother(Math.min(1, time / (from.over + descendSeconds * 0.45)));
+  const turn = shortAngle(-from.yaw);
+  ship.yaw = from.yaw + turn * turned;
+  const steady = Math.exp(-time * 1.1) * (1 - across) ** 2;
+  const flare = Math.sin(across * Math.PI);
+  ship.pitch = from.pitch * steady + 0.1 * flare * flare;
+  ship.roll = shortAngle(from.roll) * steady + Math.max(-0.12, Math.min(0.12, turn * 0.07)) * flare;
+  ship.speed = Math.hypot(from.vx, from.vz) * (1 - across);
+
+  const touched = time - from.over - descendSeconds;
+  if (touched >= 0) {
+    // The skids take the weight: one soft dip.
+    ship.y = parked.y - 0.25 * (touched * 6.5) ** 2 * Math.exp(-touched * 6.5);
+    if (!state.touchedDown) {
+      state.touchedDown = true;
+      cues.push("land");
+    }
+  }
+  if (time >= landingSeconds(from)) {
     Object.assign(ship, { ...parked, yaw: 0, pitch: 0, roll: 0, speed: 0 });
     enter(state, "secure");
-    cues.push("land");
     say(state, "landed");
   }
 }
 
 function stepLiftoff(state: MissionState, dt: number, cues: Cue[]) {
   const { ship } = state;
-  ship.speed = Math.min(95, ship.speed + dt * 14);
-  ship.pitch = Math.min(0.75, ship.pitch + dt * 0.12);
-  ship.y += (4 + Math.sin(ship.pitch) * ship.speed) * dt;
-  ship.z -= Math.cos(ship.pitch) * ship.speed * Math.min(1, state.phaseTime / 3) * dt;
+  // Straight up first, then the nose lifts and the engines take over.
+  const climb = smoother(Math.min(1, state.phaseTime / 4));
+  const run = smoother(Math.min(1, Math.max(0, state.phaseTime - 2) / 6));
+  ship.speed = 100 * run;
+  ship.pitch = 0.7 * run;
+  ship.y += (5.5 * climb + Math.sin(ship.pitch) * ship.speed) * dt;
+  ship.z -= Math.cos(ship.pitch) * ship.speed * dt;
   if (state.phaseTime >= liftoffSeconds) {
     enter(state, "complete");
     cues.push("done");

@@ -12,11 +12,11 @@ import { earthTime, watchTime } from "./mission/time";
 import { loadSettings, pixelRatio, saveSettings, type Settings } from "./settings/settings";
 import { Menu, type MenuRow } from "./ui/Menu";
 import { SettingsPanel } from "./ui/SettingsPanel";
-import { speedMeter } from "./ui/speed";
+import { Sharpness, speedMeter } from "./ui/speed";
 import titleArt from "./ui/title.jpg";
 
 type Screen = "title" | "journey" | "mission" | "ending";
-type Panel = "none" | "pause" | "settings" | "startOver";
+type Panel = "none" | "briefing" | "pause" | "settings" | "startOver";
 
 const newRun: MissionSnapshot = { checkpoint: "approach", elapsed: 0 };
 
@@ -41,6 +41,13 @@ export default function App() {
   const [audio] = useState(() => new StormAudio());
   const stage = useRef<HTMLDivElement>(null);
   const useMarker = useRef<HTMLDivElement>(null);
+  const wayMarker = useRef<HTMLDivElement>(null);
+  const sharpness = useRef(new Sharpness());
+  const [, setSharpnessScale] = useState(1);
+  const onFrame = useCallback((seconds: number) => {
+    speedMeter.add(seconds);
+    if (sharpness.current.step(seconds)) setSharpnessScale(sharpness.current.scale);
+  }, []);
 
   const playing = screen === "journey" || screen === "mission";
   const paused = menu !== "none";
@@ -49,6 +56,7 @@ export default function App() {
   if (!paused && quality.current !== settings.quality) {
     quality.current = settings.quality;
     speedMeter.clear();
+    sharpness.current = new Sharpness();
   }
 
   useEffect(() => {
@@ -152,7 +160,7 @@ export default function App() {
       detail: progress
         ? "Fly the mission again from the beginning."
         : "A relay station has gone quiet on Miller's planet. Get it talking before it sinks.",
-      onSelect: () => (progress ? openPanel("startOver") : playMission(newRun))
+      onSelect: () => openPanel(progress ? "startOver" : "briefing")
     },
     {
       id: "journey",
@@ -194,19 +202,21 @@ export default function App() {
           <Canvas
             shadows={quality.current !== "low"}
             frameloop={paused ? "never" : "always"}
-            dpr={Math.min(pixelRatio[quality.current], window.devicePixelRatio * (quality.current === "low" ? 0.75 : 1))}
+            dpr={Math.min(pixelRatio[quality.current], window.devicePixelRatio * (quality.current === "low" ? 0.75 : 1)) * sharpness.current.scale}
             camera={{ position: [0, 18, 48], fov: 68, near: 0.1, far: 24000 }}
             gl={{ antialias: quality.current !== "low", powerPreference: "high-performance" }}
             key={`${screen}-${run.id}`}
           >
             {screen === "journey" ? (
-              <InterstellarGame input={input} onView={setJourney} />
+              <InterstellarGame input={input} onView={setJourney} onFrame={onFrame} />
             ) : (
               <MillerMission
                 input={input}
                 audio={audio}
                 start={run.start}
                 useMarker={useMarker}
+                wayMarker={wayMarker}
+                onFrame={onFrame}
                 onView={setView}
                 onCheckpoint={onCheckpoint}
                 onComplete={onComplete}
@@ -224,7 +234,7 @@ export default function App() {
           </div>
         </div>
       ) : null}
-      {screen === "mission" && view ? <MissionHud view={view} input={input} useMarker={useMarker} /> : null}
+      {screen === "mission" && view ? <MissionHud view={view} input={input} useMarker={useMarker} wayMarker={wayMarker} /> : null}
 
       {screen === "title" ? (
         <div className="menu-screen title-screen">
@@ -243,10 +253,27 @@ export default function App() {
                   id: "clear",
                   label: "Start from the beginning",
                   detail: "This replaces your saved checkpoint.",
-                  onSelect: () => playMission(newRun)
+                  onSelect: () => openPanel("briefing")
                 }
               ]}
             />
+          ) : menu === "briefing" ? (
+            <Menu
+              key="briefing"
+              title="Relay Four"
+              volume={settings.volume}
+              onBack={closePanel}
+              rows={[
+                { id: "go", label: "Fly in", detail: "The flight takes about half a minute. Pell talks you through the rest.", onSelect: () => playMission(newRun) },
+                { id: "back", label: "Not yet", detail: "Back to the title.", onSelect: closePanel }
+              ]}
+            >
+              <div className="briefing">
+                <p>Every message between Earth and the far worlds goes through a relay station on Miller's planet. It has gone quiet.</p>
+                <p>Land there, get the power and the pumps running, and turn the dish back to the wormhole. Then get out, because the station is sinking.</p>
+                <p>Be quick. One minute there is two months on Earth.</p>
+              </div>
+            </Menu>
           ) : (
             <Menu key="title" title="Interstellar Journey" large volume={settings.volume} rows={titleRows} first={cameFrom} />
           )}
@@ -290,7 +317,7 @@ export default function App() {
             <Menu key="pause" title="Paused" volume={settings.volume} rows={pauseRows} first={cameFrom === "settings" ? "settings" : undefined} onBack={resume} onStart={resume}>
               {screen === "mission" && view?.objective ? (
                 <p className="goal">
-                  {view.objective}.
+                  {view.objective.title}. {view.objective.detail}
                   <span>
                     {watchTime(view.elapsed)} on your watch, {earthTime(view.elapsed)} on Earth
                   </span>

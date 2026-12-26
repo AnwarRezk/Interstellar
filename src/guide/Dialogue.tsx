@@ -25,6 +25,12 @@ export function HintView({ hint, input }: { hint: Hint; input: InputManager }) {
     <p className="hint" key={hint.control}>
       <KeyCap caps={input.caps(hint.control)} />
       {hint.verb}
+      {hint.also ? (
+        <>
+          <KeyCap caps={input.caps(hint.also.control)} />
+          {hint.also.verb}
+        </>
+      ) : null}
     </p>
   );
 }

@@ -53,7 +53,7 @@ const seaVertex = /* glsl */ `
 `;
 
 const seaFragment = /* glsl */ `
-  #define OCTAVES 4
+  #define OCTAVES 3
   uniform float fogDensity;
   uniform vec4 dry;
   uniform vec3 lamps[3];
@@ -75,8 +75,12 @@ const seaFragment = /* glsl */ `
     chop(p, small, ripple);
     // Wind-roughened skin, faded out before it turns to shimmer in the distance.
     float near = 1.0 - smoothstep(30.0, 260.0, away);
-    float skin = fbm(p * 1.3 + time * vec2(0.5, 0.7));
-    ripple += (vec2(fbm(p * 2.1 + time * 0.8), fbm(p * 2.1 + 9.0 - time * 0.7)) - 0.47) * 1.1 * near;
+    // Far away the fine detail is smaller than a pixel, so it isn't worked out at all.
+    float skin = 0.45;
+    if (near > 0.0) {
+      skin = mix(skin, fbm(p * 1.3 + time * vec2(0.5, 0.7)), near);
+      ripple += (vec2(fbm(p * 2.1 + time * 0.8), fbm(p * 2.1 + 9.0 - time * 0.7)) - 0.44) * 1.2 * near;
+    }
     slope += ripple * mix(0.45, 0.8, open_) * mix(0.35, 1.0, near);
     vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
 
@@ -103,8 +107,11 @@ const seaFragment = /* glsl */ `
     }
 
     // Foam: torn streaks down the wind, white caps on the crests, and a churned ring around the hull.
-    vec2 drift = p + vec2(fbm(p * 0.5), fbm(p * 0.5 + 5.0)) * 1.6 - time * vec2(0.18, 0.11);
-    float web = smoothstep(0.8, 0.97, 1.0 - abs(2.0 * fbm(drift * 0.85) - 0.94)) * mix(0.6, 1.0, skin);
+    float web = 0.0;
+    if (near > 0.0) {
+      vec2 drift = p + vec2(noise(p * 0.7), noise(p * 0.7 + 5.0)) * 1.4 - time * vec2(0.18, 0.11);
+      web = smoothstep(0.8, 0.97, 1.0 - abs(2.0 * fbm(drift * 0.85) - 0.94)) * mix(0.6, 1.0, skin);
+    }
     float lace = fbm(vec2(dot(p, vec2(0.85, 0.53)) * 0.22, dot(p, vec2(-0.53, 0.85)) * 0.75) + time * 0.12);
     // A breaking crest is solid white along its top and tears into lace behind it.
     float breaking = smoothstep(1.3, 2.9, rise + small * 1.3 + (torn - 0.47) * 6.5) * open_;
@@ -207,7 +214,7 @@ export function Weather({ frame }: { frame: React.RefObject<WeatherFrame> }) {
       <Suspense fallback={null}>
         <Sky />
       </Suspense>
-      <mesh ref={sea} geometry={seaGeometry} material={seaMaterial} frustumCulled={false} />
+      <mesh ref={sea} geometry={seaGeometry} material={seaMaterial} frustumCulled={false} renderOrder={8} />
       <Rain />
       <Spray frame={frame} />
     </>

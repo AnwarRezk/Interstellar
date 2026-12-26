@@ -9,6 +9,8 @@ export type Control = Action | "look" | "move";
 export interface Hint {
   control: Control;
   verb: string;
+  /** A second control that belongs to the same moment, such as down beside up. */
+  also?: { control: Control; verb: string };
 }
 
 export interface Lesson extends Hint {
@@ -32,7 +34,11 @@ export class Coach {
   private active: Lesson | null = null;
   private practised = new Map<string, number>();
 
-  constructor(private learned: Set<string> = loadLearned()) {}
+  /** With `remember` off, everything is taught again next time. */
+  constructor(
+    private learned: Set<string> = loadLearned(),
+    private remember = true
+  ) {}
 
   /**
    * `wanted` is what the moment calls for, most important first.
@@ -57,7 +63,7 @@ export class Coach {
   private learn(lesson: Lesson) {
     if (this.learned.has(lesson.id)) return;
     this.learned.add(lesson.id);
-    writeJson(key, [...this.learned]);
+    if (this.remember) writeJson(key, [...this.learned]);
   }
 }
 

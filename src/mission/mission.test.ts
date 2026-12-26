@@ -1,17 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { idleInput, type InputFrame } from "../input/frame";
 import { makeCharacter, stepCharacter } from "./character";
-import { ladders, solids, spots, type SpotId } from "./level";
+import { ladders, padCentre, solids, spots, type SpotId } from "./level";
 import {
   bridgeBreaksAt,
   canLand,
   createMission,
   escapeSeconds,
+  guideSpot,
   liftoffSeconds,
+  shipRestHeight,
+  spotInReach,
   stepMission,
   type Cue,
   type MissionState
 } from "./mission";
+import { waypoint } from "./route";
 
 const dt = 1 / 60;
 const options = { assist: true };
@@ -89,7 +93,7 @@ function flyIn(pilot: Pilot) {
   }
   expect(canLand(pilot.state)).toBe(true);
   pilot.step({ interact: true });
-  pilot.wait(5.2);
+  for (let step = 0; step < 60 * 14 && pilot.state.phase === "landing"; step += 1) pilot.step();
   expect(pilot.state.phase).toBe("secure");
 }
 
@@ -258,5 +262,60 @@ describe("walking", () => {
     for (let step = 0; step < 600; step += 1) stepCharacter(character, idleInput, { ...still, waterLevel: -3 }, dt);
     expect(character.x).toBeCloseTo(4);
     expect(character.y + 1.65).toBeGreaterThan(-3);
+  });
+});
+
+describe("landing", () => {
+  it("puts the ship on the pad from any side, without a jump and without going through the water or the deck", () => {
+    for (let turn = 0; turn < 12; turn += 1) {
+      const angle = (turn / 12) * Math.PI * 2;
+      for (const [far, height, heading] of [[30, 6, 0], [40, 25, 1.4], [20, 34, -2.5], [38, 14, 3.1]]) {
+        const pilot = new Pilot(createMission());
+        const { ship } = pilot.state;
+        Object.assign(ship, { x: padCentre.x + Math.sin(angle) * far, y: height, z: padCentre.z + Math.cos(angle) * far, yaw: angle + heading, pitch: -0.1, speed: 36 });
+        pilot.step({ interact: true });
+        expect(pilot.state.phase).toBe("landing");
+        let fastest = 0;
+        let sharpest = 0;
+        let before = { x: ship.x, y: ship.y, z: ship.z };
+        let speedBefore: number | null = null;
+        while (pilot.state.phase === "landing") {
+          pilot.step();
+          const speed = Math.hypot(ship.x - before.x, ship.y - before.y, ship.z - before.z) / dt;
+          fastest = Math.max(fastest, speed);
+          if (speedBefore !== null) sharpest = Math.max(sharpest, Math.abs(speed - speedBefore) / dt);
+          speedBefore = speed;
+          before = { x: ship.x, y: ship.y, z: ship.z };
+          const overPad = Math.abs(ship.x - padCentre.x) < 1.5 && Math.abs(ship.z - padCentre.z) < 1.5;
+          if (!overPad) expect(ship.y).toBeGreaterThan(3.6);
+          expect(ship.y).toBeGreaterThan(1.9);
+        }
+        expect(fastest).toBeLessThan(45);
+        expect(sharpest).toBeLessThan(45);
+        expect(ship).toMatchObject({ ...padCentre, y: shipRestHeight, yaw: 0, pitch: 0, roll: 0 });
+      }
+    }
+  });
+});
+
+describe("the marker", () => {
+  it("leads from the ship to every step and back, one reachable place at a time", () => {
+    const pilot = new Pilot(createMission());
+    flyIn(pilot);
+    const seen: string[] = [];
+    for (let step = 0; step < 60 * 400 && pilot.state.phase !== "liftoff"; step += 1) {
+      const { state } = pilot;
+      if (state.phase === "failed") throw new Error(`failed: ${state.failReason} after ${seen.join(", ")}`);
+      const next = waypoint(state)!;
+      if (seen[seen.length - 1] !== next.name) seen.push(next.name);
+      const ready = spotInReach(state) !== null && spotInReach(state) === guideSpot(state);
+      const atGap = state.bridgeBroken && state.character.x < -15.9 + 0.5 && state.character.x > -16.5;
+      const { character } = state;
+      const aimX = pilot.face(next.x, next.z);
+      if (ready) pilot.step({ aimX, interact: step % 2 === 0, interactHeld: true });
+      else pilot.step({ aimX: character.climbing && Math.abs(aimX) > 2 ? 0 : aimX, moveY: 1, jump: atGap });
+    }
+    expect(pilot.state.phase).toBe("liftoff");
+    expect(seen).toEqual(expect.arrayContaining(["Tie-down", "Bridge", "Stairs", "Breaker", "Pump A", "Pump B", "Pump C", "Control room", "Crew log", "Ladder", "Mast ladder", "Dish crank", "Godwit"]));
   });
 });

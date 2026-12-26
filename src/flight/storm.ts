@@ -21,8 +21,10 @@ export interface StormOptions {
   time: number;
 }
 
-export const landingRange = 45;
-export const landingSpeed = 34;
+export const landingRange = 75;
+export const landingSpeed = 42;
+/** The assisted ship lands itself inside this distance. */
+export const autoLandRange = 42;
 const cruise = 48;
 const slowest = 8;
 const fastest = 72;
@@ -47,7 +49,7 @@ export function stepStormShip(ship: StormShip, input: InputFrame, options: Storm
     const bank = Math.max(-0.5, Math.min(0.5, ship.steering.yawRate * 0.45));
     if (Math.abs(input.moveX) < 0.05) ship.roll += (bank - ship.roll) * (1 - Math.exp(-dt * 2.6));
     if (options.padDistance < 260) {
-      const near = Math.max(0, (options.padDistance - 40) / 220);
+      const near = Math.max(0, (options.padDistance - 60) / 200);
       target = Math.min(target, 22 + near * 50);
     }
     const clearance = ship.y - options.seaLevel;

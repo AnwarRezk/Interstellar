@@ -66,6 +66,10 @@ canvas {
   visibility: hidden;
 }
 
+.title-screen:has(.briefing) img {
+  filter: brightness(0.45);
+}
+
 .pause {
   background: linear-gradient(90deg, rgba(7, 10, 12, 0.94), rgba(7, 10, 12, 0.72) 45%, rgba(7, 10, 12, 0.25));
 }
@@ -294,7 +298,8 @@ canvas {
   color: #ffbe75;
 }
 
-.ending .menu {
+.ending .menu,
+.menu:has(.briefing) {
   width: min(560px, 100%);
 }
 
@@ -485,6 +490,97 @@ canvas {
   animation: nudge 1.4s ease-in-out infinite;
 }
 
+/* The current goal: shown when it is new, when asked for, and when someone seems stuck. */
+.goal-card {
+  position: absolute;
+  left: clamp(20px, 4vw, 60px);
+  top: clamp(20px, 5vh, 52px);
+  display: grid;
+  gap: 5px;
+  max-width: min(360px, 70vw);
+  padding-left: 16px;
+  border-left: 3px solid #ffa04a;
+  font-size: 16px;
+  line-height: 1.4;
+  text-wrap: pretty;
+  color: #ddd5c8;
+  animation: arrive 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.goal-card::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -80px -160px -70px -80px;
+  background: radial-gradient(closest-side, rgba(5, 9, 11, 0.8), transparent);
+}
+
+.goal-card b {
+  font-size: 24px;
+  font-weight: 740;
+  font-stretch: 110%;
+  line-height: 1.15;
+  color: #fff8ec;
+}
+
+/* Points to the next place to go. At the edge of the picture it turns into an arrow. */
+.way {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  width: 160px;
+  margin: -20px 0 0 -80px;
+  font-size: 15px;
+  font-weight: 620;
+  text-align: center;
+  will-change: transform;
+}
+
+.way[hidden] {
+  display: none;
+}
+
+.way svg {
+  width: 40px;
+  height: 40px;
+  fill: #ffb35c;
+  filter: drop-shadow(0 0 6px rgba(255, 140, 50, 0.7));
+}
+
+.way .point {
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.way.outside .point {
+  opacity: 1;
+}
+
+.cut {
+  position: absolute;
+  inset: 0;
+  background: #050607;
+  animation: uncover 0.9s 0.1s ease-out both;
+}
+
+.briefing {
+  display: grid;
+  gap: 14px;
+  max-width: 44ch;
+  margin: 0 0 30px;
+  font-size: 18px;
+  line-height: 1.5;
+  text-wrap: pretty;
+  color: #e6dfd2;
+}
+
+.briefing p {
+  margin: 0;
+}
+
 .use {
   position: absolute;
   display: flex;
@@ -513,6 +609,12 @@ canvas {
   min-width: 28px;
   height: 28px;
   padding: 0 6px;
+}
+
+@keyframes uncover {
+  to {
+    opacity: 0;
+  }
 }
 
 @keyframes fade {

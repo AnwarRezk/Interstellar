@@ -135,15 +135,15 @@ export const ladders: Ladder[] = [
 ];
 
 export const spots: Record<SpotId, Spot> = {
-  clamp: { id: "clamp", position: [-28, 0.6, 5], label: "Tie her down" },
-  ship: { id: "ship", position: [-29, 1.2, 0], label: "Board" },
-  breaker: { id: "breaker", position: [-2, -4.6, 8.6], label: "Breaker" },
-  pumpA: { id: "pumpA", position: [2, -4.6, -5.1], label: "Pump A" },
-  pumpB: { id: "pumpB", position: [10.1, -4.6, -4], label: "Pump B" },
-  pumpC: { id: "pumpC", position: [8, -4.6, 4.1], label: "Pump C" },
+  clamp: { id: "clamp", position: [-28, 0.6, 5], label: "Tie down the ship" },
+  ship: { id: "ship", position: [-29, 1.2, 0], label: "Board the Godwit" },
+  breaker: { id: "breaker", position: [-2, -4.6, 8.6], label: "Throw the breaker" },
+  pumpA: { id: "pumpA", position: [2, -4.6, -5.1], label: "Start pump A" },
+  pumpB: { id: "pumpB", position: [10.1, -4.6, -4], label: "Start pump B" },
+  pumpC: { id: "pumpC", position: [8, -4.6, 4.1], label: "Start pump C" },
   log: { id: "log", position: [2, 1.2, -5.2], label: "Read the log" },
-  letters: { id: "letters", position: [-1, 1.2, 5.2], label: "Send the letters" },
-  dish: { id: "dish", position: [-2.6, 15, 0], label: "Turn the dish" }
+  letters: { id: "letters", position: [-1, 1.2, 5.2], label: "Hold to send the letters" },
+  dish: { id: "dish", position: [-2.6, 15, 0], label: "Hold to turn the dish" }
 };
 
 /** The order painted on the wall beside the breaker. */

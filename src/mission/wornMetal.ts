@@ -34,7 +34,7 @@ export function wornMetal({ paint, rust, plates, grip = false, wet = 0.5, metaln
       .replace(
         "#include <common>",
         /* glsl */ `#include <common>
-        #define OCTAVES 4
+        #define OCTAVES 3
         varying vec3 spot;
         varying vec3 facing;
         varying vec3 where;
@@ -85,7 +85,8 @@ export function wornMetal({ paint, rust, plates, grip = false, wet = 0.5, metaln
               : ""
           }
           // Rust starts at seams and low down, then runs with the rain.
-          float runs = flat_ ? 0.0 : fbm(vec2(face.x * 7.0, face.y * 0.55)) * (0.55 + 0.45 * below);
+          float runs = 0.0;
+          if (!flat_) runs = fbm(vec2(face.x * 7.0, face.y * 0.55)) * (0.55 + 0.45 * below);
           float wear = grime * 0.62 + fine * 0.3 + runs * 0.42 + seam * 0.16;
           rusted = smoothstep(${(0.98 - rust * 0.55).toFixed(3)}, ${(1.1 - rust * 0.55).toFixed(3)}, wear + 0.18);
           vec3 rustColour = mix(vec3(0.06, 0.028, 0.016), vec3(0.17, 0.092, 0.05), fine);
@@ -107,7 +108,7 @@ export function wornMetal({ paint, rust, plates, grip = false, wet = 0.5, metaln
           }`
               : ""
           }
-          puddle = (flat_ && facing.y > 0.0 && !inRoom) ? smoothstep(${(0.72 - wet * 0.4).toFixed(3)}, ${(0.86 - wet * 0.4).toFixed(3)}, fbm(face * 0.55 + 11.0)) : 0.0;
+          if (flat_ && facing.y > 0.0 && !inRoom) puddle = smoothstep(${(0.72 - wet * 0.4).toFixed(3)}, ${(0.86 - wet * 0.4).toFixed(3)}, fbm(face * 0.55 + 11.0));
           diffuseColor.rgb *= 1.0 - 0.45 * puddle;
           // Rain rings on the puddles.
           float close = 1.0 - smoothstep(0.012, 0.03, fwidth(face.x) + fwidth(face.y));

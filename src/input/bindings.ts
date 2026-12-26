@@ -1,8 +1,8 @@
 export const actions = {
   forward: "Throttle / walk forward",
   back: "Brake / walk back",
-  left: "Roll or step left",
-  right: "Roll or step right",
+  left: "Steer or step left",
+  right: "Steer or step right",
   pitchUp: "Nose up / look up",
   pitchDown: "Nose down / look down",
   yawLeft: "Turn left",
@@ -10,6 +10,7 @@ export const actions = {
   boost: "Boost / hurry",
   jump: "Jump / cross wormhole",
   interact: "Use / land",
+  goal: "Show the current goal",
   takeoff: "Take off / restart"
 } as const;
 
@@ -30,6 +31,7 @@ export const defaultBindings: Bindings = {
   boost: ["ShiftLeft", "ShiftRight"],
   jump: ["Space"],
   interact: ["KeyE"],
+  goal: ["Tab"],
   takeoff: ["KeyR"]
 };
 

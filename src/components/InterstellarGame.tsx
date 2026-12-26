@@ -15,7 +15,6 @@ import { clampVectorLength, damp } from "../game/math";
 import type { Line } from "../guide/cast";
 import type { Hint } from "../guide/Coach";
 import { JourneyGuide } from "../guide/journeyGuide";
-import { speedMeter } from "../ui/speed";
 import { Planet } from "./Planet";
 import { Ship } from "./Ship";
 import { Starfield, WormholeTunnel } from "./SpaceEnvironment";
@@ -28,6 +27,7 @@ export interface JourneyView {
 interface InterstellarGameProps {
   input: InputManager;
   onView: (view: JourneyView) => void;
+  onFrame: (seconds: number) => void;
 }
 
 interface SpaceBody {
@@ -198,7 +198,7 @@ function isGargantuaSystemBody(body: SpaceBody) {
   );
 }
 
-export function InterstellarGame({ input, onView }: InterstellarGameProps) {
+export function InterstellarGame({ input, onView, onFrame }: InterstellarGameProps) {
   const ship = useRef<THREE.Group>(null);
   const velocity = useRef(new THREE.Vector3(0, 0, -46));
   const heading = useRef(launchHeading.clone());
@@ -255,7 +255,7 @@ export function InterstellarGame({ input, onView }: InterstellarGameProps) {
   );
 
   useFrame((_, rawDt) => {
-    speedMeter.add(rawDt);
+    onFrame(rawDt);
     const dt = Math.min(rawDt, 0.05);
     const shipGroup = ship.current;
     if (!shipGroup) return;

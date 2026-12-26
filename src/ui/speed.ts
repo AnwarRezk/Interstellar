@@ -31,3 +31,40 @@ export function describeSpeed(speed: ReturnType<SpeedMeter["read"]>): { value: s
   const advice = speed.usual >= 55 ? "Smooth." : speed.usual >= 40 ? "Fine, but a lower quality would be smoother." : "Slow. Try a lower quality.";
   return { value: `${speed.usual} frames a second`, detail: `${advice} The slowest moments ran at ${speed.slow}.` };
 }
+
+const windowFrames = 40;
+
+/**
+ * Draws fewer pixels when the computer can't keep up, and tries a sharper picture again once.
+ * The result is multiplied into the resolution that the quality setting allows.
+ */
+export class Sharpness {
+  scale = 1;
+  private times: number[] = [];
+  private calm = 0;
+  private ceiling = 1;
+
+  /** Returns true when the scale has changed. */
+  step(seconds: number): boolean {
+    if (seconds <= 0 || seconds > 0.5) return false;
+    this.times.push(seconds);
+    if (this.times.length < windowFrames) return false;
+    const usual = this.times.sort((a, b) => a - b)[windowFrames >> 1];
+    this.times = [];
+    if (usual > 1 / 50 && this.scale > 0.5) {
+      // Falling back after a try means the sharper picture was too much, so stop trying.
+      if (this.calm < 0) this.ceiling = this.scale - 0.01;
+      this.calm = 0;
+      this.scale = Math.max(0.5, this.scale * Math.max(0.7, Math.sqrt(1 / 58 / usual)));
+      return true;
+    }
+    this.calm += usual < 1 / 57 ? 1 : 0;
+    const sharper = Math.min(1, this.scale * 1.15);
+    if (this.calm >= 15 && sharper <= this.ceiling && sharper > this.scale) {
+      this.scale = sharper;
+      this.calm = -4;
+      return true;
+    }
+    return false;
+  }
+}

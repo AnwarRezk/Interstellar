@@ -111,7 +111,7 @@ function PadMarking() {
     canvas.width = canvas.height = 1024;
     const context = canvas.getContext("2d")!;
     context.strokeStyle = context.fillStyle = "#d9d2bf";
-    context.lineWidth = 26;
+    context.lineWidth = 30;
     context.beginPath();
     context.arc(512, 512, 455, 0, Math.PI * 2);
     context.stroke();
@@ -133,7 +133,7 @@ function PadMarking() {
   return (
     <mesh position={[-34.4, 0.008, 0]} rotation={[-Math.PI / 2, 0, -Math.PI / 2]} receiveShadow>
       <planeGeometry args={[14.4, 14.4]} />
-      <meshStandardMaterial map={texture} transparent opacity={0.72} roughness={0.55} polygonOffset polygonOffsetFactor={-2} depthWrite={false} />
+      <meshStandardMaterial map={texture} transparent opacity={0.92} emissive="#d9d2bf" emissiveMap={texture} emissiveIntensity={0.07} roughness={0.55} polygonOffset polygonOffsetFactor={-2} depthWrite={false} />
     </mesh>
   );
 }
@@ -163,12 +163,38 @@ const lamps: { position: [number, number, number]; always: boolean; reach: numbe
   { position: [-1, 16.4, 1.7], always: false, reach: 14 }
 ];
 
+/**
+ * Each slot is one light. Slots with two lamps give it to the one the player can see:
+ * lights cost time on every surface, so rooms and open air share them.
+ */
+const lightSlots: { above: number; below: number; split: "hall" | "roof" | null }[] = [
+  { above: 0, below: 4, split: "hall" },
+  { above: 7, below: 3, split: "hall" },
+  { above: 6, below: 5, split: "roof" },
+  { above: 1, below: 1, split: null },
+  { above: 2, below: 2, split: null }
+];
+
+/** Small lights around the edge of the pad and on its ring, so it can't be mistaken for water. */
+const padLights = [
+  ...Array.from({ length: 5 }, (_, index) => -7.95 + index * 3.975).flatMap((side) => [
+    [-42 + (side + 7.95), 1.12, -7.95],
+    [-42 + (side + 7.95), 1.12, 7.95],
+    [-41.95, 1.12, side]
+  ]),
+  ...Array.from({ length: 12 }, (_, index) => (index / 12) * Math.PI * 2).map((angle) => [-34.4 + Math.cos(angle) * 6.4, 0.05, Math.sin(angle) * 6.4])
+].flat();
+const padLightPlaces = new Float32Array(padLights);
+
 export const Station = memo(function Station({ state }: { state: React.RefObject<MissionState> }) {
   const door = useRef<THREE.Group>(null);
   const middle = useRef<THREE.Group>(null);
   const dish = useRef<THREE.Group>(null);
   const lampLights = useRef<THREE.Group>(null);
   const clampPin = useRef<THREE.Mesh>(null);
+  const lights = useRef<(THREE.PointLight | null)[]>([]);
+  const showing = useRef(lightSlots.map(({ above }) => above));
+  const fade = useRef(lightSlots.map(() => 1));
   const fall = useRef(0);
   const sincePower = useRef(state.current.breakerOn ? 9 : 0);
   const materials = useMemo(makeMaterials, []);
@@ -182,7 +208,7 @@ export const Station = memo(function Station({ state }: { state: React.RefObject
     [materials, built]
   );
 
-  useFrame((_, rawDt) => {
+  useFrame(({ camera }, rawDt) => {
     const dt = Math.min(rawDt, 0.05);
     const now = state.current;
     if (door.current) {
@@ -208,15 +234,37 @@ export const Station = memo(function Station({ state }: { state: React.RefObject
       if (!(material instanceof THREE.MeshStandardMaterial)) return;
       material.emissiveIntensity += (power * (index ? 1.6 : 1.1) - material.emissiveIntensity) * settle;
     });
-    lampLights.current?.children.forEach((child, index) => {
+    const isLit = (index: number) => {
       const lamp = lamps[index];
       const lit = lamp.always || (lamp.strip ? strip > 0 : now.breakerOn);
-      const sinking = now.phase === "escape" && Math.sin(now.elapsed * 23 + index * 4) > 0.86;
-      // Dim the light instead of removing it: a new number of lights would make every material compile again.
-      child.children.forEach((piece) => {
-        if (piece instanceof THREE.PointLight) piece.intensity = lit && !sinking ? lamp.reach * (lamp.strip ? 3.4 : 3.2) : 0;
-        else piece.visible = lit && !sinking && !lamp.strip;
-      });
+      return lit && !(now.phase === "escape" && Math.sin(now.elapsed * 23 + index * 4) > 0.86);
+    };
+    lampLights.current?.children.forEach((child, index) => {
+      child.visible = isLit(index) && !lamps[index].strip;
+    });
+    const { x, y, z } = camera.position;
+    const inHall = y < -0.3 || (y < 3 && x > -9 && x < -4.6 && z > -9 && z < 0);
+    lightSlots.forEach(({ above, below, split }, slot) => {
+      const light = lights.current[slot];
+      if (!light) return;
+      const wanted = split === "hall" ? (inHall ? below : above) : split === "roof" ? (y < 4.2 ? below : above) : above;
+      const shown = showing.current[slot];
+      const lamp = lamps[shown];
+      const full = isLit(shown) ? lamp.reach * (lamp.strip ? 3.4 : 3.2) : 0;
+      if (wanted === shown) {
+        fade.current[slot] = Math.min(1, fade.current[slot] + dt * 5);
+      } else {
+        fade.current[slot] -= dt * 5;
+        if (fade.current[slot] <= 0) {
+          fade.current[slot] = 0;
+          showing.current[slot] = wanted;
+          light.position.set(...lamps[wanted].position);
+          light.distance = lamps[wanted].reach;
+          light.color.set(lamps[wanted].strip ? working : lampColour);
+        }
+      }
+      // Dim lights instead of removing them: a new number of lights would make every material compile again.
+      light.intensity = full * Math.max(0, fade.current[slot]);
     });
     if (clampPin.current) clampPin.current.rotation.z = now.checkpoint === "approach" ? 0.9 : 0;
   });
@@ -263,10 +311,29 @@ export const Station = memo(function Station({ state }: { state: React.RefObject
         </group>
       </group>
 
+      {lightSlots.map(({ above }, slot) => (
+        <pointLight
+          key={slot}
+          ref={(light) => {
+            lights.current[slot] = light;
+          }}
+          position={lamps[above].position}
+          color={lampColour}
+          intensity={0}
+          distance={lamps[above].reach}
+          decay={1.7}
+        />
+      ))}
+      <points frustumCulled={false}>
+        <bufferGeometry>
+          <bufferAttribute attach="attributes-position" args={[padLightPlaces, 3]} />
+        </bufferGeometry>
+        <pointsMaterial map={halo} color="#ffb060" size={0.9} transparent depthWrite={false} blending={THREE.AdditiveBlending} fog={false} toneMapped={false} />
+      </points>
+
       <group ref={lampLights}>
         {lamps.map((lamp) => (
           <group key={lamp.position.join()} position={lamp.position}>
-            <pointLight color={lamp.strip ? working : lampColour} intensity={lamp.reach * 3.2} distance={lamp.reach} decay={1.7} />
             <mesh>
               <sphereGeometry args={[0.1, 12, 10]} />
               <meshBasicMaterial color="#ffe0b8" toneMapped={false} />
