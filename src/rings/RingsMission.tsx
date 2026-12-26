@@ -200,7 +200,7 @@ export const RingsMission = memo(function RingsMission({ input, audio, start, us
       way.current.place(wayMarker.current, next && { ...next, label: label! }, false, lens, gl.domElement, dt);
     }
 
-    if (useMarker.current && phase === "berth") placeUseMarker(useMarker.current, { x: relay.x - craft.x + 34, y: relay.y - craft.y - 8, z: relay.z - craft.z }, camera);
+    if (useMarker.current && phase === "berth") placeUseMarker(useMarker.current, { x: relay.x - craft.x + 34, y: relay.y - craft.y + 27, z: relay.z - craft.z }, camera);
 
     const hiss = phase === "drift" ? 0.1 + 0.32 * (1 - now.clarity) : phase === "cross" ? 0.12 + 0.3 * inThroat : 0.05;
     audio.update(input.settings.volume, 0.25, false, thrust * 0.95 + (phase === "berth" ? now.lent * 0.25 : 0), hiss);
