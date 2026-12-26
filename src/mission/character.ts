@@ -26,6 +26,8 @@ export interface Surroundings {
   windZ: number;
   /** Set while both hands are busy, for example turning the dish. */
   holding: boolean;
+  /** Metres per second squared. Miller's planet unless it says otherwise. */
+  gravity?: number;
 }
 
 export const body = { half: 0.3, height: 1.8, eye: 1.65, stepUp: 0.45 };
@@ -146,7 +148,7 @@ function subStep(character: Character, input: InputFrame, jump: boolean, around:
       character.vy += (rise - character.vy) * (1 - Math.exp(-dt * 5));
       character.fallFrom = character.y;
     } else {
-      character.vy -= gravity * dt;
+      character.vy -= (around.gravity ?? gravity) * dt;
     }
   }
 

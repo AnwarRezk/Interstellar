@@ -27,6 +27,7 @@ import {
 import { Station } from "./Station";
 import { gargantuaWay, stormColour } from "./atmosphere";
 import { GoalCard } from "../guide/GoalCard";
+import { placeUseMarker, WayMarker } from "../guide/markers";
 import { Downwash } from "./Downwash";
 import { waypoint } from "./route";
 import { Weather, type WeatherFrame } from "./Weather";
@@ -118,7 +119,7 @@ export const MillerMission = memo(function MillerMission({ input, audio, start, 
   const stride = useRef(0);
   const strideSize = useRef(0);
   const dip = useRef({ depth: 0, speed: 0 });
-  const way = useRef<{ x: number; y: number; z: number } | null>(null);
+  const way = useRef(new WayMarker());
   const guide = useRef<MissionGuide>(null!);
   if (!guide.current) guide.current = new MissionGuide();
   const hint = useRef<Hint | null>(null);
@@ -320,56 +321,14 @@ export const MillerMission = memo(function MillerMission({ input, audio, start, 
       camera.rotation.set(character.pitch + pitch * motion, character.yaw, roll * motion, "YXZ");
     }
 
-    if (useMarker.current) {
-      const spot = spotInReach(now);
-      if (spot) {
-        const [x, y, z] = spots[spot].position;
-        camera.updateMatrixWorld();
-        const place = new THREE.Vector3(x, y + 0.3, z).project(camera);
-        // Keep it clear of the edges and of the dialogue when standing very close.
-        const across = Math.min(0.8, Math.max(0.2, place.x / 2 + 0.5));
-        const down = Math.min(0.62, Math.max(0.2, 0.5 - place.y / 2));
-        useMarker.current.style.left = `${across * 100}%`;
-        useMarker.current.style.top = `${down * 100}%`;
-      }
+    const spot = spotInReach(now);
+    if (useMarker.current && spot) {
+      const [x, y, z] = spots[spot].position;
+      placeUseMarker(useMarker.current, { x, y: y + 0.3, z }, camera);
     }
     if (wayMarker.current) {
       const next = input.settings.guide === "guided" ? waypoint(now) : null;
-      const element = wayMarker.current;
-      element.hidden = !next || spotInReach(now) !== null || canLand(now);
-      if (!next) way.current = null;
-      if (next && !element.hidden) {
-        // Slide from one place to the next, so the eye can follow it.
-        const shown = (way.current ??= { x: next.x, y: next.y, z: next.z });
-        const slide = 1 - Math.exp(-dt * 7);
-        shown.x += (next.x - shown.x) * slide;
-        shown.y += (next.y - shown.y) * slide;
-        shown.z += (next.z - shown.z) * slide;
-        camera.updateMatrixWorld();
-        const seen = new THREE.Vector3(shown.x, shown.y, shown.z).applyMatrix4(camera.matrixWorldInverse);
-        const behind = seen.z > -0.1;
-        const place = seen.clone().applyMatrix4(camera.projectionMatrix);
-        const aspect = (camera as THREE.PerspectiveCamera).aspect;
-        let across = behind ? seen.x : place.x;
-        let up = behind ? seen.y * 0.3 - Math.abs(seen.z) * 0.08 : place.y;
-        const outside = behind || Math.abs(across) > 0.86 || up > 0.8 || up < -0.42;
-        if (outside) {
-          // Pushed to the edge of an ellipse that stays clear of the dialogue.
-          const size = Math.hypot(across / 0.82, up / (up > 0 ? 0.74 : 0.36)) || 1;
-          if (behind || size > 1) {
-            across /= size;
-            up /= size;
-          }
-        }
-        element.classList.toggle("outside", outside);
-        const { clientWidth, clientHeight } = gl.domElement;
-        element.style.transform = `translate(${((across + 1) / 2) * clientWidth}px, ${((1 - up) / 2) * clientHeight}px)`;
-        const [icon, label] = [element.children[0] as SVGElement, element.children[1]];
-        icon.style.transform = outside ? `rotate(${Math.atan2(across * aspect, up)}rad)` : "";
-        const metres = Math.round(Math.hypot(next.x - camera.position.x, next.y - camera.position.y, next.z - camera.position.z));
-        const text = `${next.name}, ${metres} m`;
-        if (label.textContent !== text) label.textContent = text;
-      }
+      way.current.place(wayMarker.current, next, spot !== null || canLand(now), camera as THREE.PerspectiveCamera, gl.domElement, dt);
     }
     if (beaconGlow.current) {
       beaconGlow.current.visible = flying && now.phase !== "liftoff";

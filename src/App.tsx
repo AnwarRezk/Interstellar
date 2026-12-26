@@ -1,6 +1,10 @@
 import { Canvas } from "@react-three/fiber";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StormAudio } from "./audio/StormAudio";
+import { type Checkpoint as CollectionCheckpoint, type CollectionSnapshot } from "./collection/collection";
+import { CollectionMission, type CollectionView } from "./collection/CollectionMission";
+import { gates } from "./collection/quay";
+import * as collectionSave from "./collection/save";
 import { InterstellarGame, type JourneyView } from "./components/InterstellarGame";
 import { Dialogue, HintView } from "./guide/Dialogue";
 import { InputManager } from "./input/InputManager";
@@ -10,15 +14,18 @@ import { MissionHud } from "./mission/MissionHud";
 import { loadSave, writeSave } from "./mission/save";
 import { earthTime, watchTime } from "./mission/time";
 import { loadSettings, pixelRatio, saveSettings, type Settings } from "./settings/settings";
+import { readJson, writeJson } from "./settings/storage";
 import { Menu, type MenuRow } from "./ui/Menu";
 import { SettingsPanel } from "./ui/SettingsPanel";
 import { Sharpness, speedMeter } from "./ui/speed";
 import titleArt from "./ui/title.jpg";
 
+type MissionId = "collection" | "relay";
 type Screen = "title" | "journey" | "mission" | "ending";
 type Panel = "none" | "briefing" | "pause" | "settings" | "startOver";
 
 const newRun: MissionSnapshot = { checkpoint: "approach", elapsed: 0 };
+const newCollection: CollectionSnapshot = { checkpoint: "quay", elapsed: 0 };
 
 const checkpointNames: Record<Checkpoint, string> = {
   approach: "On the way in",
@@ -27,16 +34,29 @@ const checkpointNames: Record<Checkpoint, string> = {
   aligned: "Dish turned, station sinking"
 };
 
+const collectionCheckpoints: Record<CollectionCheckpoint, string> = {
+  quay: "On the mail quay",
+  airborne: "In the channel",
+  orbit: "In orbit",
+  aboard: "With Container Nine aboard"
+};
+
+const lastPlayedKey = "interstellar.lastMission.v1";
+
 export default function App() {
   const [screen, setScreen] = useState<Screen>("title");
   const [menu, setMenu] = useState<Panel>("none");
   const [cameFrom, setCameFrom] = useState<string>();
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [save, setSave] = useState(loadSave);
+  const [collection, setCollection] = useState(collectionSave.loadSave);
+  const [mission, setMission] = useState<MissionId>(() => (readJson(lastPlayedKey) === "relay" ? "relay" : "collection"));
   const [run, setRun] = useState({ id: 0, start: newRun });
+  const [collectionStart, setCollectionStart] = useState(newCollection);
   const [journey, setJourney] = useState<JourneyView>({ line: null, hint: null });
-  const [view, setView] = useState<MissionView | null>(null);
+  const [view, setView] = useState<MissionView | CollectionView | null>(null);
   const [result, setResult] = useState({ elapsed: 0, lettersSent: false });
+  const [collected, setCollected] = useState({ elapsed: 0, sackSaved: false, lamps: 0 });
   const [input] = useState(() => new InputManager(settings));
   const [audio] = useState(() => new StormAudio());
   const stage = useRef<HTMLDivElement>(null);
@@ -65,6 +85,8 @@ export default function App() {
   }, [input, settings]);
 
   useEffect(() => writeSave(save), [save]);
+  useEffect(() => collectionSave.writeSave(collection), [collection]);
+  useEffect(() => writeJson(lastPlayedKey, mission), [mission]);
 
   useEffect(() => {
     if (!playing || !stage.current) return;
@@ -101,13 +123,23 @@ export default function App() {
     if (playing) input.lock();
   }, [input, playing]);
 
-  const playMission = (start: MissionSnapshot) => {
+  const begin = (id: MissionId) => {
     audio.start();
-    setSave((current) => ({ ...current, current: start }));
+    setMission(id);
     setView(null);
-    setRun((current) => ({ id: current.id + 1, start }));
     setMenu("none");
     setScreen("mission");
+  };
+  const playMission = (start: MissionSnapshot) => {
+    setSave((current) => ({ ...current, current: start }));
+    setRun((current) => ({ id: current.id + 1, start }));
+    begin("relay");
+  };
+  const playCollection = (start: CollectionSnapshot) => {
+    setCollection((current) => ({ ...current, current: start }));
+    setCollectionStart(start);
+    setRun((current) => ({ ...current, id: current.id + 1 }));
+    begin("collection");
   };
 
   const quit = () => {
@@ -129,6 +161,18 @@ export default function App() {
     [input]
   );
 
+  const onCollectionCheckpoint = useCallback((current: CollectionSnapshot) => setCollection((old) => ({ ...old, current })), []);
+  const onCollected = useCallback(
+    (outcome: { elapsed: number; sackSaved: boolean; lamps: number }) => {
+      setCollected(outcome);
+      setCollection({ current: null, finished: true, sackSaved: outcome.sackSaved });
+      input.unlock();
+      setScreen("ending");
+      setMenu("none");
+    },
+    [input]
+  );
+
   const openPanel = (panel: Panel) => {
     setCameFrom(panel);
     setMenu(panel);
@@ -141,27 +185,48 @@ export default function App() {
     onSelect: () => openPanel("settings")
   };
   const settingsPanel = <SettingsPanel settings={settings} onChange={setSettings} onBack={closePanel} />;
-  const progress = save.current && save.current.checkpoint !== "approach" ? save.current : null;
+  const relayProgress = save.current && save.current.checkpoint !== "approach" ? save.current : null;
+  const collectionProgress = collection.current && collection.current.checkpoint !== "quay" ? collection.current : null;
+
+  /** Everything the menus need to know about each mission. */
+  const missions = {
+    collection: {
+      name: "First collection",
+      place: "The mail quay, Earth",
+      about: "Fly the last mail off Earth, and catch a container that is tumbling in orbit.",
+      going: collectionProgress ? `First collection. ${collectionCheckpoints[collectionProgress.checkpoint]}.` : null,
+      back: collectionCheckpoints[(collection.current ?? newCollection).checkpoint],
+      restart: () => playCollection(newCollection),
+      resume: () => playCollection(collection.current ?? newCollection)
+    },
+    relay: {
+      name: "Relay Four",
+      place: "Miller's planet",
+      about: "A relay station has gone quiet on Miller's planet. Get it talking before it sinks.",
+      going: relayProgress ? `Relay Four. ${checkpointNames[relayProgress.checkpoint]}, ${earthTime(relayProgress.elapsed)} gone on Earth.` : null,
+      back: checkpointNames[(save.current ?? newRun).checkpoint],
+      restart: () => playMission(newRun),
+      resume: () => playMission(save.current ?? newRun)
+    }
+  } satisfies Record<MissionId, object>;
+  const chosen = missions[mission];
+  // The one played last comes first, and the other one if only that has progress.
+  const unfinished = ([mission, mission === "relay" ? "collection" : "relay"] as MissionId[]).find((id) => missions[id].going !== null);
+  const missionRow = (id: MissionId): MenuRow => ({
+    id,
+    label: missions[id].name,
+    detail: missions[id].about,
+    onSelect: () => {
+      setMission(id);
+      openPanel(missions[id].going ? "startOver" : "briefing");
+      setCameFrom(id);
+    }
+  });
 
   const titleRows: MenuRow[] = [
-    ...(progress
-      ? [
-          {
-            id: "continue",
-            label: "Continue",
-            detail: `Relay Four. ${checkpointNames[progress.checkpoint]}, ${earthTime(progress.elapsed)} gone on Earth.`,
-            onSelect: () => playMission(progress)
-          }
-        ]
-      : []),
-    {
-      id: "startOver",
-      label: progress ? "Start over" : "Relay Four",
-      detail: progress
-        ? "Fly the mission again from the beginning."
-        : "A relay station has gone quiet on Miller's planet. Get it talking before it sinks.",
-      onSelect: () => openPanel(progress ? "startOver" : "briefing")
-    },
+    ...(unfinished ? [{ id: "continue", label: "Continue", detail: missions[unfinished].going!, onSelect: missions[unfinished].resume }] : []),
+    missionRow("collection"),
+    missionRow("relay"),
     {
       id: "journey",
       label: "Free flight",
@@ -181,8 +246,8 @@ export default function App() {
           {
             id: "checkpoint",
             label: "Last checkpoint",
-            detail: `Go back to: ${checkpointNames[(save.current ?? newRun).checkpoint].toLowerCase()}.`,
-            onSelect: () => playMission(save.current ?? newRun)
+            detail: `Go back to: ${chosen.back[0].toLowerCase()}${chosen.back.slice(1)}.`,
+            onSelect: chosen.resume
           }
         ]
       : []),
@@ -209,6 +274,18 @@ export default function App() {
           >
             {screen === "journey" ? (
               <InterstellarGame input={input} onView={setJourney} onFrame={onFrame} />
+            ) : mission === "collection" ? (
+              <CollectionMission
+                input={input}
+                audio={audio}
+                start={collectionStart}
+                useMarker={useMarker}
+                wayMarker={wayMarker}
+                onFrame={onFrame}
+                onView={setView}
+                onCheckpoint={onCollectionCheckpoint}
+                onComplete={onCollected}
+              />
             ) : (
               <MillerMission
                 input={input}
@@ -244,35 +321,46 @@ export default function App() {
           ) : menu === "startOver" ? (
             <Menu
               key="startOver"
-              title="Start over?"
+              title={chosen.name}
               volume={settings.volume}
               onBack={closePanel}
               rows={[
-                { id: "keep", label: "Keep my progress", detail: "Back to the title.", onSelect: closePanel },
+                { id: "keep", label: "Continue", detail: chosen.going ?? "", onSelect: chosen.resume },
                 {
                   id: "clear",
                   label: "Start from the beginning",
                   detail: "This replaces your saved checkpoint.",
                   onSelect: () => openPanel("briefing")
-                }
+                },
+                { id: "back", label: "Not yet", detail: "Back to the title.", onSelect: closePanel }
               ]}
             />
           ) : menu === "briefing" ? (
             <Menu
               key="briefing"
-              title="Relay Four"
+              title={chosen.name}
               volume={settings.volume}
               onBack={closePanel}
               rows={[
-                { id: "go", label: "Fly in", detail: "The flight takes about half a minute. Pell talks you through the rest.", onSelect: () => playMission(newRun) },
+                mission === "collection"
+                  ? { id: "go", label: "Start", detail: "About five minutes. Every control is explained when you need it.", onSelect: chosen.restart }
+                  : { id: "go", label: "Fly in", detail: "The flight takes about half a minute. Pell talks you through the rest.", onSelect: chosen.restart },
                 { id: "back", label: "Not yet", detail: "Back to the title.", onSelect: closePanel }
               ]}
             >
-              <div className="briefing">
-                <p>Every message between Earth and the far worlds goes through a relay station on Miller's planet. It has gone quiet.</p>
-                <p>Land there, get the power and the pumps running, and turn the dish back to the wormhole. Then get out, because the station is sinking.</p>
-                <p>Be quick. One minute there is two months on Earth.</p>
-              </div>
+              {mission === "collection" ? (
+                <div className="briefing">
+                  <p>The mail run is closing. There is one bag left on Earth, one container left in orbit, and one pilot.</p>
+                  <p>Carry the bag to your ship, the Godwit, and fly up. Then stop the container tumbling and bring it aboard.</p>
+                  <p>Take your time. Nothing here is in a hurry except the tide.</p>
+                </div>
+              ) : (
+                <div className="briefing">
+                  <p>Every message between Earth and the far worlds goes through a relay station on Miller's planet. It has gone quiet.</p>
+                  <p>Land there, get the power and the pumps running, and turn the dish back to the wormhole. Then get out, because the station is sinking.</p>
+                  <p>Be quick. One minute there is two months on Earth.</p>
+                </div>
+              )}
             </Menu>
           ) : (
             <Menu key="title" title="Interstellar Journey" large volume={settings.volume} rows={titleRows} first={cameFrom} />
@@ -280,7 +368,48 @@ export default function App() {
         </div>
       ) : null}
 
-      {screen === "ending" ? (
+      {screen === "ending" && mission === "collection" ? (
+        <div className="menu-screen ending">
+          <Menu
+            title="The last mail is on its way"
+            volume={settings.volume}
+            onBack={quit}
+            rows={[
+              {
+                id: "next",
+                label: "Go to Relay Four",
+                detail: "The next mission you can play. The ones in between are still being built.",
+                onSelect: () => {
+                  setMission("relay");
+                  setScreen("title");
+                  openPanel(relayProgress ? "startOver" : "briefing");
+                }
+              },
+              { id: "title", label: "Finish", detail: "Back to the title.", onSelect: quit },
+              { id: "again", label: "Fly it again", detail: "Same tide. Maybe a different choice.", onSelect: missions.collection.restart }
+            ]}
+          >
+            <dl>
+              <div>
+                <dt>Your watch</dt>
+                <dd>{watchTime(collected.elapsed)}</dd>
+              </div>
+              <div>
+                <dt>Channel lamps</dt>
+                <dd>
+                  {collected.lamps} of {gates.length}
+                </dd>
+              </div>
+              <div>
+                <dt>Loose sack</dt>
+                <dd>{collected.sackSaved ? "Brought along" : "Left behind"}</dd>
+              </div>
+            </dl>
+          </Menu>
+        </div>
+      ) : null}
+
+      {screen === "ending" && mission === "relay" ? (
         <div className="menu-screen ending">
           <Menu
             title="Relay Four is talking again"
@@ -314,12 +443,21 @@ export default function App() {
           {menu === "settings" ? (
             settingsPanel
           ) : (
-            <Menu key="pause" title="Paused" volume={settings.volume} rows={pauseRows} first={cameFrom === "settings" ? "settings" : undefined} onBack={resume} onStart={resume}>
+            <Menu
+              key="pause"
+              title="Paused"
+              volume={settings.volume}
+              rows={pauseRows}
+              first={cameFrom === "settings" ? "settings" : undefined}
+              onBack={resume}
+              onStart={resume}
+            >
               {screen === "mission" && view?.objective ? (
                 <p className="goal">
                   {view.objective.title}. {view.objective.detail}
                   <span>
-                    {watchTime(view.elapsed)} on your watch, {earthTime(view.elapsed)} on Earth
+                    {watchTime(view.elapsed)} on your watch
+                    {mission === "relay" ? `, ${earthTime(view.elapsed)} on Earth` : ""}
                   </span>
                 </p>
               ) : null}
@@ -331,12 +469,11 @@ export default function App() {
       {playing ? (
         <div className="curtain" key={`curtain-${run.id}`} aria-hidden="true">
           <p>
-            {screen === "mission" ? "Relay Four" : "Free flight"}
-            <span>{screen === "mission" ? "Miller's planet" : "Leaving Earth"}</span>
+            {screen === "mission" ? chosen.name : "Free flight"}
+            <span>{screen === "mission" ? chosen.place : "Leaving Earth"}</span>
           </p>
         </div>
       ) : null}
     </main>
   );
 }
-

@@ -1,20 +1,29 @@
 import type { RefObject } from "react";
 import { Dialogue, HintView, KeyCap } from "../guide/Dialogue";
 import type { InputManager } from "../input/InputManager";
+import type { FailReason as CollectionFail } from "../collection/collection";
 import type { FailReason } from "./mission";
 import type { MissionView } from "./MillerMission";
 import { earthTime } from "./time";
 
-const failText: Record<FailReason, string> = {
+const failText: Record<FailReason | CollectionFail, string> = {
   sea: "The sea took you.",
   fall: "You fell too far.",
   flooded: "The pump hall filled before the pumps ran.",
   sunk: "The station went under with you on it.",
-  crash: "The ship didn't make it."
+  crash: "The ship didn't make it.",
+  struck: "You hit the container.",
+  low: "You dropped too low, and the air took the ship."
 };
 
+/** What any mission can put on the screen. */
+export interface HudView extends Pick<MissionView, "goal" | "outside" | "use" | "progress" | "hint" | "line" | "elapsed" | "announceTime" | "seaUrgency"> {
+  phase: string;
+  failReason: keyof typeof failText | null;
+}
+
 interface MissionHudProps {
-  view: MissionView;
+  view: HudView;
   input: InputManager;
   useMarker: RefObject<HTMLDivElement | null>;
   wayMarker: RefObject<HTMLDivElement | null>;

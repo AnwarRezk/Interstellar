@@ -68,13 +68,14 @@ export class StormAudio {
     }
   }
 
-  update(volume: number, storm: number, sheltered: boolean, thrust: number) {
+  /** `air` is 1 where sound carries and 0 in space, where only the hull hums. */
+  update(volume: number, storm: number, sheltered: boolean, thrust: number, air = 1) {
     if (!this.context || !this.master || !this.filter || !this.wind || !this.engine || !this.engineTone) return;
     const now = this.context.currentTime;
     this.master.gain.setTargetAtTime(volume, now, 0.1);
     this.filter.frequency.setTargetAtTime(sheltered ? 170 : 520 + storm * 900, now, 0.25);
-    this.wind.gain.setTargetAtTime(sheltered ? 0.35 : 0.5 + storm * 0.5, now, 0.25);
-    this.engine.gain.setTargetAtTime(thrust * 0.4, now, 0.2);
+    this.wind.gain.setTargetAtTime((sheltered ? 0.35 : 0.5 + storm * 0.5) * air, now, 0.25);
+    this.engine.gain.setTargetAtTime(thrust * (0.12 + 0.28 * air), now, 0.2);
     this.engineTone.frequency.setTargetAtTime(38 + thrust * 40, now, 0.2);
   }
 
