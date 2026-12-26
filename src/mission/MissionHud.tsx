@@ -1,6 +1,7 @@
 import type { RefObject } from "react";
 import { Dialogue, HintView, KeyCap } from "../guide/Dialogue";
 import type { InputManager } from "../input/InputManager";
+import type { FailReason as CanyonFail } from "../canyon/canyon";
 import type { FailReason as CollectionFail } from "../collection/collection";
 import type { FailReason as DropFail } from "../jupiter/drop";
 import type { FailReason as RingsFail } from "../rings/rings";
@@ -8,7 +9,7 @@ import type { FailReason } from "./mission";
 import type { MissionView } from "./MillerMission";
 import { earthTime } from "./time";
 
-const failText: Record<FailReason | CollectionFail | DropFail | RingsFail, string> = {
+const failText: Record<FailReason | CollectionFail | DropFail | RingsFail | CanyonFail, string> = {
   sea: "The sea took you.",
   fall: "You fell too far.",
   flooded: "The pump hall filled before the pumps ran.",
@@ -19,7 +20,8 @@ const failText: Record<FailReason | CollectionFail | DropFail | RingsFail, strin
   burned: "You flew too low, and the ship burned up.",
   cloud: "You flew into a storm cloud.",
   ice: "You hit the ice too fast.",
-  edge: "The edge of the wormhole tore the ship apart."
+  edge: "The edge of the wormhole tore the ship apart.",
+  cold: "The cold got you."
 };
 
 /** What any mission can put on the screen. */
@@ -28,6 +30,8 @@ export interface HudView extends Pick<MissionView, "goal" | "outside" | "use" | 
   failReason: keyof typeof failText | null;
   /** How hot the ship is, from 0 to 1. */
   heat?: number;
+  /** How far the frost has crept over the visor, from 0 to 1. */
+  frost?: number;
   /** A part of the ship that has just stopped, or come back. */
   notice?: { text: string; working: boolean } | null;
 }
@@ -46,6 +50,7 @@ export function MissionHud({ view, input, useMarker, wayMarker }: MissionHudProp
     <div className="mission-hud">
       {view.seaUrgency > 0 ? <div className="danger" style={{ opacity: view.seaUrgency * view.seaUrgency }} /> : null}
       {view.heat ? <div className="danger hot" style={{ opacity: view.heat }} /> : null}
+      {view.frost ? <div className="frost" style={{ "--frost": view.frost } as React.CSSProperties} /> : null}
       <div className="way" ref={wayMarker} hidden>
         <svg viewBox="0 0 40 40" aria-hidden="true">
           <path className="point" d="M20 4 30 18H10z" />

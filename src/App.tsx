@@ -1,6 +1,9 @@
 import { Canvas } from "@react-three/fiber";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StormAudio } from "./audio/StormAudio";
+import type { CanyonSnapshot, Checkpoint as CanyonCheckpoint } from "./canyon/canyon";
+import { CanyonMission, type CanyonResult, type CanyonView } from "./canyon/CanyonMission";
+import * as canyonSave from "./canyon/save";
 import { type Checkpoint as CollectionCheckpoint, type CollectionSnapshot } from "./collection/collection";
 import { CollectionMission, type CollectionView } from "./collection/CollectionMission";
 import { gates } from "./collection/quay";
@@ -26,7 +29,7 @@ import { SettingsPanel } from "./ui/SettingsPanel";
 import { Sharpness, speedMeter } from "./ui/speed";
 import titleArt from "./ui/title.jpg";
 
-type MissionId = "collection" | "jupiter" | "rings" | "relay";
+type MissionId = "collection" | "jupiter" | "rings" | "relay" | "canyon";
 type Screen = "title" | "journey" | "mission" | "ending";
 type Panel = "none" | "briefing" | "pause" | "settings" | "startOver";
 
@@ -34,8 +37,9 @@ const newRun: MissionSnapshot = { checkpoint: "approach", elapsed: 0 };
 const newCollection: CollectionSnapshot = { checkpoint: "quay", elapsed: 0 };
 const newDrop: DropSnapshot = { checkpoint: "fall", elapsed: 0 };
 const newRings: RingsSnapshot = { checkpoint: "arrive", elapsed: 0 };
+const newCanyon: CanyonSnapshot = { checkpoint: "rim", elapsed: 0 };
 /** In the order of the story. */
-const missionOrder: MissionId[] = ["collection", "jupiter", "rings", "relay"];
+const missionOrder: MissionId[] = ["collection", "jupiter", "rings", "relay", "canyon"];
 
 const checkpointNames: Record<Checkpoint, string> = {
   approach: "On the way in",
@@ -65,6 +69,13 @@ const ringsCheckpoints: Record<RingsCheckpoint, string> = {
   beyond: "Beyond the wormhole"
 };
 
+const canyonCheckpoints: Record<CanyonCheckpoint, string> = {
+  rim: "On the rim of the canyon",
+  bridge: "Across the ice bridge",
+  floor: "On the canyon floor",
+  awake: "With Relay Five awake"
+};
+
 const lastPlayedKey = "interstellar.lastMission.v1";
 
 export default function App() {
@@ -81,12 +92,15 @@ export default function App() {
   const [dropStart, setDropStart] = useState(newDrop);
   const [rings, setRings] = useState(ringsSave.loadSave);
   const [ringsStart, setRingsStart] = useState(newRings);
+  const [canyon, setCanyon] = useState(canyonSave.loadSave);
+  const [canyonStart, setCanyonStart] = useState(newCanyon);
   const [journey, setJourney] = useState<JourneyView>({ line: null, hint: null });
-  const [view, setView] = useState<MissionView | CollectionView | DropView | RingsView | null>(null);
+  const [view, setView] = useState<MissionView | CollectionView | DropView | RingsView | CanyonView | null>(null);
   const [result, setResult] = useState({ elapsed: 0, lettersSent: false });
   const [collected, setCollected] = useState({ elapsed: 0, sackSaved: false, lamps: 0 });
   const [dropped, setDropped] = useState<DropResult>({ elapsed: 0, voicesSaved: false, gain: 0, bumps: 0 });
   const [crossed, setCrossed] = useState<RingsResult>({ elapsed: 0, answered: false, bumps: 0 });
+  const [climbed, setClimbed] = useState<CanyonResult>({ elapsed: 0, logSent: false, cellsSaved: 0 });
   const [input] = useState(() => new InputManager(settings));
   const [audio] = useState(() => new StormAudio());
   const stage = useRef<HTMLDivElement>(null);
@@ -118,6 +132,7 @@ export default function App() {
   useEffect(() => collectionSave.writeSave(collection), [collection]);
   useEffect(() => dropSave.writeSave(drop), [drop]);
   useEffect(() => ringsSave.writeSave(rings), [rings]);
+  useEffect(() => canyonSave.writeSave(canyon), [canyon]);
   useEffect(() => writeJson(lastPlayedKey, mission), [mission]);
 
   useEffect(() => {
@@ -190,6 +205,13 @@ export default function App() {
     begin("rings");
   };
 
+  const playCanyon = (start: CanyonSnapshot) => {
+    setCanyon((current) => ({ ...current, current: start }));
+    setCanyonStart(start);
+    setRun((current) => ({ ...current, id: current.id + 1 }));
+    begin("canyon");
+  };
+
   const quit = () => {
     input.unlock();
     setCameFrom(undefined);
@@ -245,6 +267,18 @@ export default function App() {
     [input]
   );
 
+  const onCanyonCheckpoint = useCallback((current: CanyonSnapshot) => setCanyon((old) => ({ ...old, current })), []);
+  const onClimbed = useCallback(
+    (outcome: CanyonResult) => {
+      setClimbed(outcome);
+      setCanyon({ current: null, finished: true, logSent: outcome.logSent });
+      input.unlock();
+      setScreen("ending");
+      setMenu("none");
+    },
+    [input]
+  );
+
   const openPanel = (panel: Panel) => {
     setCameFrom(panel);
     setMenu(panel);
@@ -262,6 +296,8 @@ export default function App() {
   const dropProgress = drop.current && drop.current.checkpoint !== "fall" ? drop.current : null;
 
   const ringsProgress = rings.current && rings.current.checkpoint !== "arrive" ? rings.current : null;
+
+  const canyonProgress = canyon.current && canyon.current.checkpoint !== "rim" ? canyon.current : null;
 
   /** Everything the menus need to know about each mission. */
   const missions = {
@@ -300,6 +336,15 @@ export default function App() {
       back: checkpointNames[(save.current ?? newRun).checkpoint],
       restart: () => playMission(newRun),
       resume: () => playMission(save.current ?? newRun)
+    },
+    canyon: {
+      name: "All well",
+      place: "Mann's planet",
+      about: "Climb down an ice canyon with one battery, and find out who is still at the bottom.",
+      going: canyonProgress ? `All well. ${canyonCheckpoints[canyonProgress.checkpoint]}.` : null,
+      back: canyonCheckpoints[(canyon.current ?? newCanyon).checkpoint],
+      restart: () => playCanyon(newCanyon),
+      resume: () => playCanyon(canyon.current ?? newCanyon)
     }
   } satisfies Record<MissionId, object>;
   const chosen = missions[mission];
@@ -408,6 +453,18 @@ export default function App() {
                 onCheckpoint={onRingsCheckpoint}
                 onComplete={onCrossed}
               />
+            ) : mission === "canyon" ? (
+              <CanyonMission
+                input={input}
+                audio={audio}
+                start={canyonStart}
+                useMarker={useMarker}
+                wayMarker={wayMarker}
+                onFrame={onFrame}
+                onView={setView}
+                onCheckpoint={onCanyonCheckpoint}
+                onComplete={onClimbed}
+              />
             ) : (
               <MillerMission
                 input={input}
@@ -470,7 +527,9 @@ export default function App() {
                     ? { id: "go", label: "Let go", detail: "About three minutes. Ultron talks you through all of it.", onSelect: chosen.restart }
                     : mission === "rings"
                       ? { id: "go", label: "Go down", detail: "About five minutes. It's best with sound on.", onSelect: chosen.restart }
-                      : { id: "go", label: "Fly in", detail: "The flight takes about half a minute. Ultron talks you through the rest.", onSelect: chosen.restart },
+                      : mission === "canyon"
+                        ? { id: "go", label: "Set down", detail: "About five minutes, all on foot. Ultron talks you through it.", onSelect: chosen.restart }
+                        : { id: "go", label: "Fly in", detail: "The flight takes about half a minute. Ultron talks you through the rest.", onSelect: chosen.restart },
                 { id: "back", label: "Not yet", detail: "Back to the title.", onSelect: closePanel }
               ]}
             >
@@ -491,6 +550,12 @@ export default function App() {
                   <p>Relay Three is lost somewhere in Saturn's rings. It still calls, but so faintly that your own engines drown it out.</p>
                   <p>Fly in, let go of the burn, and listen. Turn until the tone is clear, push that way, and drift.</p>
                   <p>When you have woken it, its lamps lead up to the wormhole. Nothing here is chasing you.</p>
+                </div>
+              ) : mission === "canyon" ? (
+                <div className="briefing">
+                  <p>Mann's planet is ice all the way up, even the clouds. At the bottom of a canyon lies a base, Relay Five. Every morning it reports that all is well, and nobody believes it any more.</p>
+                  <p>You have one battery with six cells. The relay needs three. The other three can keep you warm on the way down, at the heaters the keeper left behind.</p>
+                  <p>Frost on your visor means you are getting cold. The marker always shows the way.</p>
                 </div>
               ) : (
                 <div className="briefing">
@@ -620,6 +685,12 @@ export default function App() {
             volume={settings.volume}
             onBack={quit}
             rows={[
+              {
+                id: "next",
+                label: "Go on to Mann's planet",
+                detail: "The next mission: All well.",
+                onSelect: () => goOn("canyon")
+              },
               { id: "title", label: "Finish", detail: "Back to the title.", onSelect: quit },
               { id: "again", label: "Fly it again", detail: "Same storm. Maybe a different choice.", onSelect: () => playMission(newRun) }
             ]}
@@ -636,6 +707,35 @@ export default function App() {
               <div>
                 <dt>Old letters</dt>
                 <dd>{result.lettersSent ? "412 sent" : "Lost"}</dd>
+              </div>
+            </dl>
+          </Menu>
+        </div>
+      ) : null}
+
+      {screen === "ending" && mission === "canyon" ? (
+        <div className="menu-screen ending">
+          <Menu
+            title="Relay Five is awake"
+            volume={settings.volume}
+            onBack={quit}
+            rows={[
+              { id: "title", label: "Finish", detail: "Back to the title.", onSelect: quit },
+              { id: "again", label: "Climb down again", detail: "Same canyon. Maybe a different choice.", onSelect: missions.canyon.restart }
+            ]}
+          >
+            <dl>
+              <div>
+                <dt>Your watch</dt>
+                <dd>{watchTime(climbed.elapsed)}</dd>
+              </div>
+              <div>
+                <dt>Cells left over</dt>
+                <dd>{climbed.cellsSaved}</dd>
+              </div>
+              <div>
+                <dt>The keeper's log</dt>
+                <dd>{climbed.logSent ? "Sent to everyone" : "Left on the desk"}</dd>
               </div>
             </dl>
           </Menu>

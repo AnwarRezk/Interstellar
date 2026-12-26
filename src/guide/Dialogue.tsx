@@ -77,6 +77,19 @@ function Portrait({ speaker }: { speaker: Speaker }) {
           <rect x="23" y="39" width="8" height="15" rx="4" fill="#ffb35c" />
           <path d="M27 53c1 9 8 12 15 11" stroke="#d9d3c7" strokeWidth="2.4" fill="none" />
         </>
+      ) : speaker === "Abara" ? (
+        <>
+          <rect width="96" height="96" fill="#8f979b" />
+          <path d="M0 96V60l20-24 16 18 22-34 38 44v32z" fill="#dfe3e4" />
+          <path d="M58 20l38 44v32H70z" fill="#b9c0c3" />
+          <path d="M10 96c2-15 14-21 38-21s36 6 38 21z" fill="#e9ebea" />
+          <path d="M31 76c4-8 30-8 34 0-6 8-28 8-34 0z" fill="#c2571d" />
+          <ellipse cx="48" cy="49" rx="17" ry="22" fill="#7a4a33" />
+          <path d="M53 28c8 3 12 11 12 21s-5 19-13 22c4-9 6-30 1-43z" fill="#955f43" />
+          <path d="M29 46c-3-16 6-26 19-26s22 10 19 26c-3-8-9-12-19-12s-16 4-19 12z" fill="#2a2320" />
+          <path d="M37 46h7M52 46h7" stroke="#2a2320" strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M42 60c4 2.5 8 2.5 12 0" stroke="#43241a" strokeWidth="2.4" fill="none" strokeLinecap="round" />
+        </>
       ) : speaker === "You" ? (
         <>
           <rect width="96" height="96" fill="#2a3843" />
