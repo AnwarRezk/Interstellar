@@ -364,6 +364,18 @@ canvas {
   box-shadow: inset 0 0 200px 10px rgba(255, 122, 30, 0.42);
 }
 
+/* Ice crystals that grow in from the edges of the visor. */
+.frost {
+  position: absolute;
+  inset: 0;
+  opacity: min(1, var(--frost) * 2.2);
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='600'%3E%3Cfilter id='f' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='turbulence' baseFrequency='.011 .017' numOctaves='5' seed='8' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .86 0 0 0 0 .94 0 0 0 0 1 -5 -2 0 0 1.35'/%3E%3C/filter%3E%3Crect width='600' height='600' filter='url(%23f)'/%3E%3C/svg%3E"),
+    rgba(196, 222, 238, 0.34);
+  mask-image: radial-gradient(ellipse 74% 78% at center, transparent calc(88% - var(--frost) * 48%), rgba(0, 0, 0, 0.55) calc(112% - var(--frost) * 44%), #000 calc(140% - var(--frost) * 40%));
+  transition: opacity 0.4s;
+}
+
 .time-passed {
   position: absolute;
   left: 0;
