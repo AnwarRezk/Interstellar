@@ -26,6 +26,7 @@ export class StormAudio {
   score: Score | null = null;
   private context: AudioContext | null = null;
   private master: GainNode | null = null;
+  private noise: AudioBuffer | null = null;
   private filter: BiquadFilterNode | null = null;
   private wind: GainNode | null = null;
   private engine: GainNode | null = null;
@@ -65,7 +66,7 @@ export class StormAudio {
       engineTone.connect(engineFilter).connect(engine).connect(master);
       engineTone.start();
 
-      Object.assign(this, { context, master, filter, wind, engine, engineTone, score: new Score(context, master) });
+      Object.assign(this, { context, master, noise, filter, wind, engine, engineTone, score: new Score(context, master) });
     } catch {
       this.context = null;
     }
@@ -141,6 +142,27 @@ export class StormAudio {
     tone.connect(gain).connect(master);
     tone.start(now);
     tone.stop(now + 0.13);
+  }
+
+  /** A leg going into water: a soft burst of noise, longer and lower the deeper it is. */
+  splash(strength: number, depth: number) {
+    const { context, master, noise } = this;
+    if (!context || !master || !noise) return;
+    const now = context.currentTime;
+    const source = context.createBufferSource();
+    source.buffer = noise;
+    const filter = context.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.Q.value = 0.7;
+    const wet = Math.min(1, depth / 0.4);
+    filter.frequency.setValueAtTime(1500 - 700 * wet + Math.random() * 300, now);
+    filter.frequency.exponentialRampToValueAtTime(500, now + 0.2 + wet * 0.25);
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime((0.12 + 0.3 * wet) * strength + 0.001, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.16 + wet * 0.4);
+    source.connect(filter).connect(gain).connect(master);
+    source.start(now, Math.random() * 3, 0.7);
   }
 
   setPaused(paused: boolean) {

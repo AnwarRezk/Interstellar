@@ -31,3 +31,4 @@ coverage/
 .eslintcache
 .vite/
 
+__pycache__/
