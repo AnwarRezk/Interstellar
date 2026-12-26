@@ -149,7 +149,7 @@ function say(state: MissionState, id: LineId) {
 }
 
 /** Queues a line of guidance behind whatever is being said. */
-export function tell(state: MissionState, line: Line) {
+export function tell(state: Pick<MissionState, "radio">, line: Line) {
   state.radio.push({ line, left: line.seconds, guidance: true });
 }
 
@@ -380,11 +380,11 @@ function stepApproach(state: MissionState, input: InputFrame, options: MissionOp
 }
 
 /** Starts and ends without any speed or any jolt. */
-const smoother = (value: number) => value * value * value * (value * (value * 6 - 15) + 10);
-const shortAngle = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
+export const smoother = (value: number) => value * value * value * (value * (value * 6 - 15) + 10);
+export const shortAngle = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
 /** Eases from a moving start to a standstill, keeping the speed the ship came in with. */
-function glide(from: number, speed: number, to: number, share: number, seconds: number) {
+export function glide(from: number, speed: number, to: number, share: number, seconds: number) {
   const left = 1 - share;
   // A quintic with no acceleration at either end.
   const carry = share * left * left * left * (1 + 3 * share);

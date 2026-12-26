@@ -511,8 +511,8 @@ canvas {
   content: "";
   position: absolute;
   z-index: -1;
-  inset: -80px -160px -70px -80px;
-  background: radial-gradient(closest-side, rgba(5, 9, 11, 0.8), transparent);
+  inset: -80px -260px -150px -80px;
+  background: radial-gradient(farthest-side at 0 0, rgba(5, 9, 11, 0.78), rgba(5, 9, 11, 0.5) 45%, transparent);
 }
 
 .goal-card b {

@@ -17,13 +17,15 @@ interface WornMetal {
   /** How much rain lies on top of it. */
   wet?: number;
   metalness?: number;
+  /** Away from Relay Four: no rain falls on it, and it isn't in the station's rooms. */
+  dry?: boolean;
 }
 
 /**
  * Painted steel that has stood in salt water: plates, seams, rust that runs down from the seams, and puddles.
  * It is worked out from the position on the station, so it needs no picture files and never repeats.
  */
-export function wornMetal({ paint, rust, plates, grip = false, wet = 0.5, metalness = 0.15 }: WornMetal) {
+export function wornMetal({ paint, rust, plates, grip = false, wet = 0.5, metalness = 0.15, dry = false }: WornMetal) {
   const material = new THREE.MeshStandardMaterial({ color: paint, roughness: 0.62, metalness });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.time = airUniforms.time;
@@ -58,8 +60,8 @@ export function wornMetal({ paint, rust, plates, grip = false, wet = 0.5, metaln
         {
           vec3 side = abs(facing);
           bool flat_ = side.y > max(side.x, side.z);
-          bool inRoom = within(where, ${roomBox.join(", ")});
-          bool inHall = within(where, ${hallBox.join(", ")});
+          bool inRoom = ${!dry} && within(where, ${roomBox.join(", ")});
+          bool inHall = ${!dry} && within(where, ${hallBox.join(", ")});
           vec2 face = flat_ ? spot.xz : side.x > side.z ? spot.zy : spot.xy;
           face += 0.013;
           float grime = fbm(face * 0.9 + 4.0);
@@ -112,7 +114,7 @@ export function wornMetal({ paint, rust, plates, grip = false, wet = 0.5, metaln
           diffuseColor.rgb *= 1.0 - 0.45 * puddle;
           // Rain rings on the puddles.
           float close = 1.0 - smoothstep(0.012, 0.03, fwidth(face.x) + fwidth(face.y));
-          if (puddle > 0.0 && close > 0.0 && !inHall) {
+          if (${!dry} && puddle > 0.0 && close > 0.0 && !inHall) {
             vec2 tile = face / 0.42;
             float beat = time * 1.7 + hash(floor(tile)) * 7.0;
             vec2 centre = 0.3 + 0.4 * vec2(hash(floor(tile) + floor(beat)), hash(floor(tile) - floor(beat)));
@@ -149,6 +151,6 @@ export function wornMetal({ paint, rust, plates, grip = false, wet = 0.5, metaln
       );
   };
   // Materials with different settings need different programs.
-  material.customProgramCacheKey = () => JSON.stringify([rust, plates, grip, wet]);
+  material.customProgramCacheKey = () => JSON.stringify([rust, plates, grip, wet, dry]);
   return material;
 }

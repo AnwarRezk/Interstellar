@@ -11,6 +11,8 @@ export interface Settings {
   cameraMotion: number;
   vibration: boolean;
   volume: number;
+  /** How loud the music is, within the volume. */
+  music: number;
   quality: Quality;
   guide: GuideMode;
   bindings: Bindings;
@@ -23,6 +25,7 @@ export const defaultSettings: Settings = {
   cameraMotion: 1,
   vibration: true,
   volume: 0.7,
+  music: 0.8,
   quality: "medium",
   guide: "guided",
   bindings: defaultBindings
@@ -56,6 +59,7 @@ export function parseSettings(stored: unknown): Settings {
     cameraMotion: inRange(raw.cameraMotion, 0, 1, base.cameraMotion),
     vibration: flag(raw.vibration, base.vibration),
     volume: inRange(raw.volume, 0, 1, base.volume),
+    music: inRange(raw.music, 0, 1, base.music),
     quality: oneOf(raw.quality, ["low", "medium", "high"], base.quality),
     guide: oneOf(raw.guide, ["guided", "explorer"], base.guide),
     bindings
