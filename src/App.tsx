@@ -8,6 +8,9 @@ import * as collectionSave from "./collection/save";
 import { InterstellarGame, type JourneyView } from "./components/InterstellarGame";
 import { Dialogue, HintView } from "./guide/Dialogue";
 import { InputManager } from "./input/InputManager";
+import { arrivingSpeed, leavingSpeed, type Checkpoint as DropCheckpoint, type DropSnapshot } from "./jupiter/drop";
+import { JupiterMission, type DropResult, type DropView } from "./jupiter/JupiterMission";
+import * as dropSave from "./jupiter/save";
 import { MillerMission, type MissionView } from "./mission/MillerMission";
 import type { Checkpoint, MissionSnapshot } from "./mission/mission";
 import { MissionHud } from "./mission/MissionHud";
@@ -20,12 +23,15 @@ import { SettingsPanel } from "./ui/SettingsPanel";
 import { Sharpness, speedMeter } from "./ui/speed";
 import titleArt from "./ui/title.jpg";
 
-type MissionId = "collection" | "relay";
+type MissionId = "collection" | "jupiter" | "relay";
 type Screen = "title" | "journey" | "mission" | "ending";
 type Panel = "none" | "briefing" | "pause" | "settings" | "startOver";
 
 const newRun: MissionSnapshot = { checkpoint: "approach", elapsed: 0 };
 const newCollection: CollectionSnapshot = { checkpoint: "quay", elapsed: 0 };
+const newDrop: DropSnapshot = { checkpoint: "fall", elapsed: 0 };
+/** In the order of the story. */
+const missionOrder: MissionId[] = ["collection", "jupiter", "relay"];
 
 const checkpointNames: Record<Checkpoint, string> = {
   approach: "On the way in",
@@ -41,6 +47,13 @@ const collectionCheckpoints: Record<CollectionCheckpoint, string> = {
   aboard: "With Container Nine aboard"
 };
 
+const dropCheckpoints: Record<DropCheckpoint, string> = {
+  fall: "Falling towards Jupiter",
+  skim: "Skimming the clouds",
+  dark: "On the night side",
+  out: "Looking for Saturn"
+};
+
 const lastPlayedKey = "interstellar.lastMission.v1";
 
 export default function App() {
@@ -50,13 +63,16 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [save, setSave] = useState(loadSave);
   const [collection, setCollection] = useState(collectionSave.loadSave);
-  const [mission, setMission] = useState<MissionId>(() => (readJson(lastPlayedKey) === "relay" ? "relay" : "collection"));
+  const [mission, setMission] = useState<MissionId>(() => missionOrder.find((id) => id === readJson(lastPlayedKey)) ?? "collection");
+  const [drop, setDrop] = useState(dropSave.loadSave);
   const [run, setRun] = useState({ id: 0, start: newRun });
   const [collectionStart, setCollectionStart] = useState(newCollection);
+  const [dropStart, setDropStart] = useState(newDrop);
   const [journey, setJourney] = useState<JourneyView>({ line: null, hint: null });
-  const [view, setView] = useState<MissionView | CollectionView | null>(null);
+  const [view, setView] = useState<MissionView | CollectionView | DropView | null>(null);
   const [result, setResult] = useState({ elapsed: 0, lettersSent: false });
   const [collected, setCollected] = useState({ elapsed: 0, sackSaved: false, lamps: 0 });
+  const [dropped, setDropped] = useState<DropResult>({ elapsed: 0, voicesSaved: false, gain: 0, bumps: 0 });
   const [input] = useState(() => new InputManager(settings));
   const [audio] = useState(() => new StormAudio());
   const stage = useRef<HTMLDivElement>(null);
@@ -86,6 +102,7 @@ export default function App() {
 
   useEffect(() => writeSave(save), [save]);
   useEffect(() => collectionSave.writeSave(collection), [collection]);
+  useEffect(() => dropSave.writeSave(drop), [drop]);
   useEffect(() => writeJson(lastPlayedKey, mission), [mission]);
 
   useEffect(() => {
@@ -116,8 +133,8 @@ export default function App() {
     };
   }, [input, menu, resume]);
 
-  // The last piece of First collection rings on over its ending.
-  const heard = screen === "mission" || (screen === "ending" && mission === "collection");
+  // The last piece of music rings on over the ending.
+  const heard = screen === "mission" || (screen === "ending" && mission !== "relay");
   useEffect(() => audio.setPaused((playing && paused) || !heard), [audio, playing, paused, heard]);
 
   // The stage only exists once a game screen is showing, so take the mouse right after it mounts.
@@ -143,6 +160,12 @@ export default function App() {
     setCollectionStart(start);
     setRun((current) => ({ ...current, id: current.id + 1 }));
     begin("collection");
+  };
+  const playDrop = (start: DropSnapshot) => {
+    setDrop((current) => ({ ...current, current: start }));
+    setDropStart(start);
+    setRun((current) => ({ ...current, id: current.id + 1 }));
+    begin("jupiter");
   };
 
   const quit = () => {
@@ -176,6 +199,18 @@ export default function App() {
     [input]
   );
 
+  const onDropCheckpoint = useCallback((current: DropSnapshot) => setDrop((old) => ({ ...old, current })), []);
+  const onDropped = useCallback(
+    (outcome: DropResult) => {
+      setDropped(outcome);
+      setDrop({ current: null, finished: true, voicesSaved: outcome.voicesSaved });
+      input.unlock();
+      setScreen("ending");
+      setMenu("none");
+    },
+    [input]
+  );
+
   const openPanel = (panel: Panel) => {
     setCameFrom(panel);
     setMenu(panel);
@@ -190,6 +225,7 @@ export default function App() {
   const settingsPanel = <SettingsPanel settings={settings} onChange={setSettings} onBack={closePanel} />;
   const relayProgress = save.current && save.current.checkpoint !== "approach" ? save.current : null;
   const collectionProgress = collection.current && collection.current.checkpoint !== "quay" ? collection.current : null;
+  const dropProgress = drop.current && drop.current.checkpoint !== "fall" ? drop.current : null;
 
   /** Everything the menus need to know about each mission. */
   const missions = {
@@ -202,6 +238,15 @@ export default function App() {
       restart: () => playCollection(newCollection),
       resume: () => playCollection(collection.current ?? newCollection)
     },
+    jupiter: {
+      name: "Jupiter drop",
+      place: "Falling towards Jupiter",
+      about: "Skim Jupiter's clouds for speed, and lose your instruments one by one.",
+      going: dropProgress ? `Jupiter drop. ${dropCheckpoints[dropProgress.checkpoint]}.` : null,
+      back: dropCheckpoints[(drop.current ?? newDrop).checkpoint],
+      restart: () => playDrop(newDrop),
+      resume: () => playDrop(drop.current ?? newDrop)
+    },
     relay: {
       name: "Relay Four",
       place: "Miller's planet",
@@ -213,8 +258,8 @@ export default function App() {
     }
   } satisfies Record<MissionId, object>;
   const chosen = missions[mission];
-  // The one played last comes first, and the other one if only that has progress.
-  const unfinished = ([mission, mission === "relay" ? "collection" : "relay"] as MissionId[]).find((id) => missions[id].going !== null);
+  // The one played last comes first, and another one if only that has progress.
+  const unfinished = [mission, ...missionOrder].find((id) => missions[id].going !== null);
   const missionRow = (id: MissionId): MenuRow => ({
     id,
     label: missions[id].name,
@@ -226,10 +271,16 @@ export default function App() {
     }
   });
 
+  /** From one mission's ending to the start of another. */
+  const goOn = (id: MissionId) => {
+    setMission(id);
+    setScreen("title");
+    openPanel(missions[id].going ? "startOver" : "briefing");
+  };
+
   const titleRows: MenuRow[] = [
     ...(unfinished ? [{ id: "continue", label: "Continue", detail: missions[unfinished].going!, onSelect: missions[unfinished].resume }] : []),
-    missionRow("collection"),
-    missionRow("relay"),
+    ...missionOrder.map(missionRow),
     {
       id: "journey",
       label: "Free flight",
@@ -289,6 +340,17 @@ export default function App() {
                 onCheckpoint={onCollectionCheckpoint}
                 onComplete={onCollected}
               />
+            ) : mission === "jupiter" ? (
+              <JupiterMission
+                input={input}
+                audio={audio}
+                start={dropStart}
+                wayMarker={wayMarker}
+                onFrame={onFrame}
+                onView={setView}
+                onCheckpoint={onDropCheckpoint}
+                onComplete={onDropped}
+              />
             ) : (
               <MillerMission
                 input={input}
@@ -347,7 +409,9 @@ export default function App() {
               rows={[
                 mission === "collection"
                   ? { id: "go", label: "Start", detail: "About five minutes. Every control is explained when you need it.", onSelect: chosen.restart }
-                  : { id: "go", label: "Fly in", detail: "The flight takes about half a minute. Pell talks you through the rest.", onSelect: chosen.restart },
+                  : mission === "jupiter"
+                    ? { id: "go", label: "Let go", detail: "About three minutes. Pell talks you through all of it.", onSelect: chosen.restart }
+                    : { id: "go", label: "Fly in", detail: "The flight takes about half a minute. Pell talks you through the rest.", onSelect: chosen.restart },
                 { id: "back", label: "Not yet", detail: "Back to the title.", onSelect: closePanel }
               ]}
             >
@@ -356,6 +420,12 @@ export default function App() {
                   <p>The mail run is closing. There is one bag left on Earth, one container left in orbit, and one pilot.</p>
                   <p>Carry the bag to your ship, the Godwit, and fly up. Then stop the container tumbling and bring it aboard.</p>
                   <p>Take your time. Nothing here is in a hurry except the tide.</p>
+                </div>
+              ) : mission === "jupiter" ? (
+                <div className="briefing">
+                  <p>The Godwit can't carry enough fuel to reach Saturn. Jupiter can throw it there.</p>
+                  <p>Fall in, skim just above the clouds, and hold the burn at the bottom. Then glide round the dark side and leave towards Saturn.</p>
+                  <p>Jupiter's radiation will knock out your instruments one at a time. When something stops, Pell tells you what to look for instead.</p>
                 </div>
               ) : (
                 <div className="briefing">
@@ -380,13 +450,9 @@ export default function App() {
             rows={[
               {
                 id: "next",
-                label: "Go to Relay Four",
-                detail: "The next mission you can play. The ones in between are still being built.",
-                onSelect: () => {
-                  setMission("relay");
-                  setScreen("title");
-                  openPanel(relayProgress ? "startOver" : "briefing");
-                }
+                label: "Go on to Jupiter",
+                detail: "The next mission: Jupiter drop.",
+                onSelect: () => goOn("jupiter")
               },
               { id: "title", label: "Finish", detail: "Back to the title.", onSelect: quit },
               { id: "again", label: "Fly it again", detail: "Same tide. Maybe a different choice.", onSelect: missions.collection.restart }
@@ -406,6 +472,41 @@ export default function App() {
               <div>
                 <dt>Loose sack</dt>
                 <dd>{collected.sackSaved ? "Brought along" : "Left behind"}</dd>
+              </div>
+            </dl>
+          </Menu>
+        </div>
+      ) : null}
+
+      {screen === "ending" && mission === "jupiter" ? (
+        <div className="menu-screen ending">
+          <Menu
+            title="Jupiter let go"
+            volume={settings.volume}
+            onBack={quit}
+            rows={[
+              {
+                id: "next",
+                label: "Go to Relay Four",
+                detail: "The next mission you can play. Saturn's rings are still being built.",
+                onSelect: () => goOn("relay")
+              },
+              { id: "title", label: "Finish", detail: "Back to the title.", onSelect: quit },
+              { id: "again", label: "Fly it again", detail: "Same fall. Maybe a different choice.", onSelect: missions.jupiter.restart }
+            ]}
+          >
+            <dl>
+              <div>
+                <dt>Speed arriving</dt>
+                <dd>{arrivingSpeed} km/s</dd>
+              </div>
+              <div>
+                <dt>Speed leaving</dt>
+                <dd>{leavingSpeed(dropped.gain).toFixed(1)} km/s</dd>
+              </div>
+              <div>
+                <dt>Recorded voices</dt>
+                <dd>{dropped.voicesSaved ? "All 300 safe" : "About half lost"}</dd>
               </div>
             </dl>
           </Menu>

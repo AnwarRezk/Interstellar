@@ -360,6 +360,10 @@ canvas {
   box-shadow: inset 0 0 160px 30px rgba(190, 40, 15, 0.75);
 }
 
+.danger.hot {
+  box-shadow: inset 0 0 200px 10px rgba(255, 122, 30, 0.42);
+}
+
 .time-passed {
   position: absolute;
   left: 0;
@@ -373,6 +377,32 @@ canvas {
 
 .time-passed b {
   color: #ffbe75;
+}
+
+/* A part of the ship that has just stopped, crossed out, or come back. */
+.notice {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 15vh;
+  margin: 0;
+  text-align: center;
+  font-size: clamp(18px, 2.2vw, 24px);
+  color: #ffb9a0;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.8);
+  animation: arrive 0.3s both;
+}
+
+.notice b {
+  font-weight: 700;
+  color: #fff3ea;
+  text-decoration: line-through 3px #ff6a3c;
+}
+
+.notice.working,
+.notice.working b {
+  color: #d8f0dc;
+  text-decoration: none;
 }
 
 .lower {
@@ -536,6 +566,8 @@ canvas {
   font-size: 15px;
   font-weight: 620;
   text-align: center;
+  /* Readable on black space and on bright clouds alike. */
+  text-shadow: 0 0 3px rgba(5, 6, 7, 0.95), 0 0 10px rgba(5, 6, 7, 0.8);
   will-change: transform;
 }
 
@@ -547,7 +579,7 @@ canvas {
   width: 40px;
   height: 40px;
   fill: #ffb35c;
-  filter: drop-shadow(0 0 6px rgba(255, 140, 50, 0.7));
+  filter: drop-shadow(0 0 2px rgba(5, 6, 7, 0.8)) drop-shadow(0 0 6px rgba(255, 140, 50, 0.7));
 }
 
 .way .point {
@@ -689,6 +721,7 @@ canvas {
 @media (prefers-reduced-motion: reduce) {
   .dialogue,
   .hint,
+  .notice,
   .said span,
   .voice,
   .mouse,
