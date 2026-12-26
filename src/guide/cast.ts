@@ -1,4 +1,4 @@
-export type Speaker = "Pell" | "Okafor" | "You" | "Station";
+export type Speaker = "Pell" | "Okafor" | "You" | "Station" | "Relay Three" | "Someone";
 
 export interface Line {
   speaker: Speaker;
@@ -14,7 +14,9 @@ export const roles: Record<Speaker, string> = {
   Pell: "Godwit flight system",
   Okafor: "Dispatch, message from Earth",
   You: "",
-  Station: "Relay Four"
+  Station: "Relay Four",
+  "Relay Three": "Saturn's rings",
+  Someone: "Message from beyond the wormhole"
 };
 
 /** How long a line stays up: enough to read it without hurrying. */

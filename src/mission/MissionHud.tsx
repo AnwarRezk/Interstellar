@@ -3,11 +3,12 @@ import { Dialogue, HintView, KeyCap } from "../guide/Dialogue";
 import type { InputManager } from "../input/InputManager";
 import type { FailReason as CollectionFail } from "../collection/collection";
 import type { FailReason as DropFail } from "../jupiter/drop";
+import type { FailReason as RingsFail } from "../rings/rings";
 import type { FailReason } from "./mission";
 import type { MissionView } from "./MillerMission";
 import { earthTime } from "./time";
 
-const failText: Record<FailReason | CollectionFail | DropFail, string> = {
+const failText: Record<FailReason | CollectionFail | DropFail | RingsFail, string> = {
   sea: "The sea took you.",
   fall: "You fell too far.",
   flooded: "The pump hall filled before the pumps ran.",
@@ -16,7 +17,9 @@ const failText: Record<FailReason | CollectionFail | DropFail, string> = {
   struck: "You hit the container.",
   low: "You dropped too low, and the air took the ship.",
   burned: "You flew too low, and the ship burned up.",
-  cloud: "You flew into a storm cloud."
+  cloud: "You flew into a storm cloud.",
+  ice: "You hit the ice too fast.",
+  edge: "The edge of the wormhole tore the ship apart."
 };
 
 /** What any mission can put on the screen. */

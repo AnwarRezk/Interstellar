@@ -16,6 +16,9 @@ import type { Checkpoint, MissionSnapshot } from "./mission/mission";
 import { MissionHud } from "./mission/MissionHud";
 import { loadSave, writeSave } from "./mission/save";
 import { earthTime, watchTime } from "./mission/time";
+import type { Checkpoint as RingsCheckpoint, RingsSnapshot } from "./rings/rings";
+import { RingsMission, type RingsResult, type RingsView } from "./rings/RingsMission";
+import * as ringsSave from "./rings/save";
 import { loadSettings, pixelRatio, saveSettings, type Settings } from "./settings/settings";
 import { readJson, writeJson } from "./settings/storage";
 import { Menu, type MenuRow } from "./ui/Menu";
@@ -23,15 +26,16 @@ import { SettingsPanel } from "./ui/SettingsPanel";
 import { Sharpness, speedMeter } from "./ui/speed";
 import titleArt from "./ui/title.jpg";
 
-type MissionId = "collection" | "jupiter" | "relay";
+type MissionId = "collection" | "jupiter" | "rings" | "relay";
 type Screen = "title" | "journey" | "mission" | "ending";
 type Panel = "none" | "briefing" | "pause" | "settings" | "startOver";
 
 const newRun: MissionSnapshot = { checkpoint: "approach", elapsed: 0 };
 const newCollection: CollectionSnapshot = { checkpoint: "quay", elapsed: 0 };
 const newDrop: DropSnapshot = { checkpoint: "fall", elapsed: 0 };
+const newRings: RingsSnapshot = { checkpoint: "arrive", elapsed: 0 };
 /** In the order of the story. */
-const missionOrder: MissionId[] = ["collection", "jupiter", "relay"];
+const missionOrder: MissionId[] = ["collection", "jupiter", "rings", "relay"];
 
 const checkpointNames: Record<Checkpoint, string> = {
   approach: "On the way in",
@@ -54,6 +58,13 @@ const dropCheckpoints: Record<DropCheckpoint, string> = {
   out: "Looking for Saturn"
 };
 
+const ringsCheckpoints: Record<RingsCheckpoint, string> = {
+  arrive: "On the way down to the rings",
+  drift: "Drifting in the rings",
+  climb: "Following the lamps",
+  beyond: "Beyond the wormhole"
+};
+
 const lastPlayedKey = "interstellar.lastMission.v1";
 
 export default function App() {
@@ -68,11 +79,14 @@ export default function App() {
   const [run, setRun] = useState({ id: 0, start: newRun });
   const [collectionStart, setCollectionStart] = useState(newCollection);
   const [dropStart, setDropStart] = useState(newDrop);
+  const [rings, setRings] = useState(ringsSave.loadSave);
+  const [ringsStart, setRingsStart] = useState(newRings);
   const [journey, setJourney] = useState<JourneyView>({ line: null, hint: null });
-  const [view, setView] = useState<MissionView | CollectionView | DropView | null>(null);
+  const [view, setView] = useState<MissionView | CollectionView | DropView | RingsView | null>(null);
   const [result, setResult] = useState({ elapsed: 0, lettersSent: false });
   const [collected, setCollected] = useState({ elapsed: 0, sackSaved: false, lamps: 0 });
   const [dropped, setDropped] = useState<DropResult>({ elapsed: 0, voicesSaved: false, gain: 0, bumps: 0 });
+  const [crossed, setCrossed] = useState<RingsResult>({ elapsed: 0, answered: false, bumps: 0 });
   const [input] = useState(() => new InputManager(settings));
   const [audio] = useState(() => new StormAudio());
   const stage = useRef<HTMLDivElement>(null);
@@ -103,6 +117,7 @@ export default function App() {
   useEffect(() => writeSave(save), [save]);
   useEffect(() => collectionSave.writeSave(collection), [collection]);
   useEffect(() => dropSave.writeSave(drop), [drop]);
+  useEffect(() => ringsSave.writeSave(rings), [rings]);
   useEffect(() => writeJson(lastPlayedKey, mission), [mission]);
 
   useEffect(() => {
@@ -168,6 +183,13 @@ export default function App() {
     begin("jupiter");
   };
 
+  const playRings = (start: RingsSnapshot) => {
+    setRings((current) => ({ ...current, current: start }));
+    setRingsStart(start);
+    setRun((current) => ({ ...current, id: current.id + 1 }));
+    begin("rings");
+  };
+
   const quit = () => {
     input.unlock();
     setCameFrom(undefined);
@@ -211,6 +233,18 @@ export default function App() {
     [input]
   );
 
+  const onRingsCheckpoint = useCallback((current: RingsSnapshot) => setRings((old) => ({ ...old, current })), []);
+  const onCrossed = useCallback(
+    (outcome: RingsResult) => {
+      setCrossed(outcome);
+      setRings({ current: null, finished: true, answered: outcome.answered });
+      input.unlock();
+      setScreen("ending");
+      setMenu("none");
+    },
+    [input]
+  );
+
   const openPanel = (panel: Panel) => {
     setCameFrom(panel);
     setMenu(panel);
@@ -226,6 +260,8 @@ export default function App() {
   const relayProgress = save.current && save.current.checkpoint !== "approach" ? save.current : null;
   const collectionProgress = collection.current && collection.current.checkpoint !== "quay" ? collection.current : null;
   const dropProgress = drop.current && drop.current.checkpoint !== "fall" ? drop.current : null;
+
+  const ringsProgress = rings.current && rings.current.checkpoint !== "arrive" ? rings.current : null;
 
   /** Everything the menus need to know about each mission. */
   const missions = {
@@ -246,6 +282,15 @@ export default function App() {
       back: dropCheckpoints[(drop.current ?? newDrop).checkpoint],
       restart: () => playDrop(newDrop),
       resume: () => playDrop(drop.current ?? newDrop)
+    },
+    rings: {
+      name: "Through the rings",
+      place: "Saturn's rings",
+      about: "Shut the engines down, listen for a lost relay, and follow its lamps through the wormhole.",
+      going: ringsProgress ? `Through the rings. ${ringsCheckpoints[ringsProgress.checkpoint]}.` : null,
+      back: ringsCheckpoints[(rings.current ?? newRings).checkpoint],
+      restart: () => playRings(newRings),
+      resume: () => playRings(rings.current ?? newRings)
     },
     relay: {
       name: "Relay Four",
@@ -351,6 +396,17 @@ export default function App() {
                 onCheckpoint={onDropCheckpoint}
                 onComplete={onDropped}
               />
+            ) : mission === "rings" ? (
+              <RingsMission
+                input={input}
+                audio={audio}
+                start={ringsStart}
+                wayMarker={wayMarker}
+                onFrame={onFrame}
+                onView={setView}
+                onCheckpoint={onRingsCheckpoint}
+                onComplete={onCrossed}
+              />
             ) : (
               <MillerMission
                 input={input}
@@ -411,7 +467,9 @@ export default function App() {
                   ? { id: "go", label: "Start", detail: "About five minutes. Every control is explained when you need it.", onSelect: chosen.restart }
                   : mission === "jupiter"
                     ? { id: "go", label: "Let go", detail: "About three minutes. Pell talks you through all of it.", onSelect: chosen.restart }
-                    : { id: "go", label: "Fly in", detail: "The flight takes about half a minute. Pell talks you through the rest.", onSelect: chosen.restart },
+                    : mission === "rings"
+                      ? { id: "go", label: "Go down", detail: "About five minutes. It's best with sound on.", onSelect: chosen.restart }
+                      : { id: "go", label: "Fly in", detail: "The flight takes about half a minute. Pell talks you through the rest.", onSelect: chosen.restart },
                 { id: "back", label: "Not yet", detail: "Back to the title.", onSelect: closePanel }
               ]}
             >
@@ -426,6 +484,12 @@ export default function App() {
                   <p>The Godwit can't carry enough fuel to reach Saturn. Jupiter can throw it there.</p>
                   <p>Fall in, skim just above the clouds, and hold the burn at the bottom. Then glide round the dark side and leave towards Saturn.</p>
                   <p>Jupiter's radiation will knock out your instruments one at a time. When something stops, Pell tells you what to look for instead.</p>
+                </div>
+              ) : mission === "rings" ? (
+                <div className="briefing">
+                  <p>Relay Three is lost somewhere in Saturn's rings. It still calls, but so faintly that your own engines drown it out.</p>
+                  <p>Fly in, let go of the burn, and listen. Turn until the tone is clear, push that way, and drift.</p>
+                  <p>When you have woken it, its lamps lead up to the wormhole. Nothing here is chasing you.</p>
                 </div>
               ) : (
                 <div className="briefing">
@@ -487,9 +551,9 @@ export default function App() {
             rows={[
               {
                 id: "next",
-                label: "Go to Relay Four",
-                detail: "The next mission you can play. Saturn's rings are still being built.",
-                onSelect: () => goOn("relay")
+                label: "Go on to Saturn",
+                detail: "The next mission: Through the rings.",
+                onSelect: () => goOn("rings")
               },
               { id: "title", label: "Finish", detail: "Back to the title.", onSelect: quit },
               { id: "again", label: "Fly it again", detail: "Same fall. Maybe a different choice.", onSelect: missions.jupiter.restart }
@@ -507,6 +571,41 @@ export default function App() {
               <div>
                 <dt>Recorded voices</dt>
                 <dd>{dropped.voicesSaved ? "All 300 safe" : "About half lost"}</dd>
+              </div>
+            </dl>
+          </Menu>
+        </div>
+      ) : null}
+
+      {screen === "ending" && mission === "rings" ? (
+        <div className="menu-screen ending">
+          <Menu
+            title="The mail is through"
+            volume={settings.volume}
+            onBack={quit}
+            rows={[
+              {
+                id: "next",
+                label: "Go on to Relay Four",
+                detail: "The next mission: a sinking station on the water world.",
+                onSelect: () => goOn("relay")
+              },
+              { id: "title", label: "Finish", detail: "Back to the title.", onSelect: quit },
+              { id: "again", label: "Fly it again", detail: "Same rings. Maybe a different choice.", onSelect: missions.rings.restart }
+            ]}
+          >
+            <dl>
+              <div>
+                <dt>Your watch</dt>
+                <dd>{watchTime(crossed.elapsed)}</dd>
+              </div>
+              <div>
+                <dt>Relay Three</dt>
+                <dd>Awake</dd>
+              </div>
+              <div>
+                <dt>The message</dt>
+                <dd>{crossed.answered ? "Answered" : "Not answered"}</dd>
               </div>
             </dl>
           </Menu>

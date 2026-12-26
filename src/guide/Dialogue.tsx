@@ -73,6 +73,19 @@ function Portrait({ speaker }: { speaker: Speaker }) {
           <path d="M31 47c2-11 8-16 18-17" stroke="#ff9a4d" strokeWidth="4" strokeLinecap="round" fill="none" />
           <circle cx="61" cy="52" r="3" fill="#7fc3d8" />
         </>
+      ) : speaker === "Someone" ? (
+        <>
+          {/* Nobody knows their face yet: a hill at night, a mast, and one lit window. */}
+          <rect width="96" height="96" fill="#1d2440" />
+          <circle cx="22" cy="20" r="1.8" fill="#e8e2d0" />
+          <circle cx="46" cy="30" r="1.3" fill="#e8e2d0" />
+          <circle cx="80" cy="16" r="1.5" fill="#e8e2d0" />
+          <path d="M0 78c18-12 40-17 60-12 14 3 26 5 36 3v27H0z" fill="#0d1120" />
+          <path d="M66 68V26M58 66l8-40 8 40M60 50h12" stroke="#46507a" strokeWidth="2.6" fill="none" strokeLinecap="round" />
+          <circle cx="66" cy="24" r="3.4" fill="#ff9a4d" />
+          <path d="M20 72V56l12-9 12 9v14z" fill="#2c3560" />
+          <rect x="28" y="57" width="8" height="8" fill="#ffc76e" />
+        </>
       ) : (
         <>
           <rect width="96" height="96" fill="#3b3a33" />
@@ -89,7 +102,7 @@ function Portrait({ speaker }: { speaker: Speaker }) {
 export function Dialogue({ line }: { line: Line }) {
   const words = line.text.split(" ");
   return (
-    <section className={`dialogue from-${line.speaker.toLowerCase()}`} key={line.text} aria-live="polite">
+    <section className={`dialogue from-${line.speaker.toLowerCase().replace(" ", "-")}`} key={line.text} aria-live="polite">
       <Portrait speaker={line.speaker} />
       <div>
         <p className="who">
