@@ -116,6 +116,18 @@ The third mission, and the quiet one: find a relay in Saturn's rings that can on
 
 Land on a failing relay station on Miller's planet, get it running, and leave before it sinks. The rules in `src/mission/` run without any graphics, so `npm test` plays the whole mission from start to finish.
 
+## Low water
+
+On foot on Miller's planet, in the shallows: find what is left of a relay that fell from orbit, bring its memory back, and get off the sand before a wave taller than any building arrives. The water slows the player down, more so when it is deep, and the current pulls towards the wave. There is a heavy mail drum on the way back that can be saved or left. The rules are in `src/lowwater/shallows.ts`, the path in `src/lowwater/path.ts`, and the wave in `src/lowwater/wave.ts`, which gives the same height to the rules and to the picture. With the flight assist on, the wave never catches the player. Shapes are simple and the music is borrowed from the earlier missions for now.
+
+The wreck is made in Blender, and so is the concept picture and film of the wave. With Blender 5.3's Python module (`pip install bpy numpy`):
+
+```bash
+python tools/miller/build_wreck.py              # writes src/assets/wreck.glb
+python tools/miller/build_wave.py build/wave --still wave.png
+python tools/miller/build_wave.py build/wave --film --seconds 6
+```
+
 ## All well
 
 The fifth mission, on Mann's planet: climb down an ice canyon with one battery of six cells, wake Relay Five, the base buried at the bottom, and bring up Abara, its keeper, who has slept there for eleven years. The relay needs three cells. The others can go into the heaters along the way, but the sleep pod needs a cell as well, or it takes the suit's heat. At the end the player can send the keeper's true log, or leave it. The rules are in `src/canyon/canyon.ts`, the path and everything solid in `src/canyon/path.ts`, and the walls, the mountains, the frozen clouds and the lamps in `src/canyon/shape.ts`. The ice is one shader (`src/canyon/ice.ts`) that works out the evening sun, the torch, the heaters and the keeper's lamps from the position alone. Shapes are simple and the music is borrowed from the earlier missions for now.

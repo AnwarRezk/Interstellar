@@ -4,12 +4,13 @@ import type { InputManager } from "../input/InputManager";
 import type { FailReason as CanyonFail } from "../canyon/canyon";
 import type { FailReason as CollectionFail } from "../collection/collection";
 import type { FailReason as DropFail } from "../jupiter/drop";
+import type { FailReason as WaveFail } from "../lowwater/shallows";
 import type { FailReason as RingsFail } from "../rings/rings";
 import type { FailReason } from "./mission";
 import type { MissionView } from "./MillerMission";
 import { earthTime } from "./time";
 
-const failText: Record<FailReason | CollectionFail | DropFail | RingsFail | CanyonFail, string> = {
+const failText: Record<FailReason | CollectionFail | DropFail | RingsFail | CanyonFail | WaveFail, string> = {
   sea: "The sea took you.",
   fall: "You fell too far.",
   flooded: "The pump hall filled before the pumps ran.",
@@ -21,7 +22,8 @@ const failText: Record<FailReason | CollectionFail | DropFail | RingsFail | Cany
   cloud: "You flew into a storm cloud.",
   ice: "You hit the ice too fast.",
   edge: "The edge of the wormhole tore the ship apart.",
-  cold: "The cold got you."
+  cold: "The cold got you.",
+  wave: "The wave took you."
 };
 
 /** What any mission can put on the screen. */

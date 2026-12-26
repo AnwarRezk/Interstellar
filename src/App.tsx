@@ -14,6 +14,9 @@ import { InputManager } from "./input/InputManager";
 import { arrivingSpeed, leavingSpeed, type Checkpoint as DropCheckpoint, type DropSnapshot } from "./jupiter/drop";
 import { JupiterMission, type DropResult, type DropView } from "./jupiter/JupiterMission";
 import * as dropSave from "./jupiter/save";
+import { LowWaterMission, type ShallowsResult, type ShallowsView } from "./lowwater/LowWaterMission";
+import * as shallowsSave from "./lowwater/save";
+import type { Checkpoint as ShallowsCheckpoint, ShallowsSnapshot } from "./lowwater/shallows";
 import { MillerMission, type MissionView } from "./mission/MillerMission";
 import type { Checkpoint, MissionSnapshot } from "./mission/mission";
 import { MissionHud } from "./mission/MissionHud";
@@ -29,7 +32,7 @@ import { SettingsPanel } from "./ui/SettingsPanel";
 import { Sharpness, speedMeter } from "./ui/speed";
 import titleArt from "./ui/title.jpg";
 
-type MissionId = "collection" | "jupiter" | "rings" | "relay" | "canyon";
+type MissionId = "collection" | "jupiter" | "rings" | "relay" | "shallows" | "canyon";
 type Screen = "title" | "journey" | "mission" | "ending";
 type Panel = "none" | "briefing" | "pause" | "settings" | "startOver";
 
@@ -37,9 +40,10 @@ const newRun: MissionSnapshot = { checkpoint: "approach", elapsed: 0 };
 const newCollection: CollectionSnapshot = { checkpoint: "quay", elapsed: 0 };
 const newDrop: DropSnapshot = { checkpoint: "fall", elapsed: 0 };
 const newRings: RingsSnapshot = { checkpoint: "arrive", elapsed: 0 };
+const newShallows: ShallowsSnapshot = { checkpoint: "landing", elapsed: 0 };
 const newCanyon: CanyonSnapshot = { checkpoint: "rim", elapsed: 0 };
 /** In the order of the story. */
-const missionOrder: MissionId[] = ["collection", "jupiter", "rings", "relay", "canyon"];
+const missionOrder: MissionId[] = ["collection", "jupiter", "rings", "relay", "shallows", "canyon"];
 
 const checkpointNames: Record<Checkpoint, string> = {
   approach: "On the way in",
@@ -69,6 +73,13 @@ const ringsCheckpoints: Record<RingsCheckpoint, string> = {
   beyond: "Beyond the wormhole"
 };
 
+const shallowsCheckpoints: Record<ShallowsCheckpoint, string> = {
+  landing: "Landing in the shallows",
+  cell: "At the power cell",
+  wave: "When the wave appeared",
+  aboard: "Back aboard the ship"
+};
+
 const canyonCheckpoints: Record<CanyonCheckpoint, string> = {
   rim: "On the rim of the canyon",
   bridge: "Across the ice bridge",
@@ -92,14 +103,17 @@ export default function App() {
   const [dropStart, setDropStart] = useState(newDrop);
   const [rings, setRings] = useState(ringsSave.loadSave);
   const [ringsStart, setRingsStart] = useState(newRings);
+  const [shallows, setShallows] = useState(shallowsSave.loadSave);
+  const [shallowsStart, setShallowsStart] = useState(newShallows);
   const [canyon, setCanyon] = useState(canyonSave.loadSave);
   const [canyonStart, setCanyonStart] = useState(newCanyon);
   const [journey, setJourney] = useState<JourneyView>({ line: null, hint: null });
-  const [view, setView] = useState<MissionView | CollectionView | DropView | RingsView | CanyonView | null>(null);
+  const [view, setView] = useState<MissionView | CollectionView | DropView | RingsView | ShallowsView | CanyonView | null>(null);
   const [result, setResult] = useState({ elapsed: 0, lettersSent: false });
   const [collected, setCollected] = useState({ elapsed: 0, sackSaved: false, lamps: 0 });
   const [dropped, setDropped] = useState<DropResult>({ elapsed: 0, voicesSaved: false, gain: 0, bumps: 0 });
   const [crossed, setCrossed] = useState<RingsResult>({ elapsed: 0, answered: false, bumps: 0 });
+  const [escaped, setEscaped] = useState<ShallowsResult>({ elapsed: 0, drumSaved: false });
   const [climbed, setClimbed] = useState<CanyonResult>({ elapsed: 0, logSent: false, cellsSaved: 0 });
   const [input] = useState(() => new InputManager(settings));
   const [audio] = useState(() => new StormAudio());
@@ -132,6 +146,7 @@ export default function App() {
   useEffect(() => collectionSave.writeSave(collection), [collection]);
   useEffect(() => dropSave.writeSave(drop), [drop]);
   useEffect(() => ringsSave.writeSave(rings), [rings]);
+  useEffect(() => shallowsSave.writeSave(shallows), [shallows]);
   useEffect(() => canyonSave.writeSave(canyon), [canyon]);
   useEffect(() => writeJson(lastPlayedKey, mission), [mission]);
 
@@ -205,6 +220,13 @@ export default function App() {
     begin("rings");
   };
 
+  const playShallows = (start: ShallowsSnapshot) => {
+    setShallows((current) => ({ ...current, current: start }));
+    setShallowsStart(start);
+    setRun((current) => ({ ...current, id: current.id + 1 }));
+    begin("shallows");
+  };
+
   const playCanyon = (start: CanyonSnapshot) => {
     setCanyon((current) => ({ ...current, current: start }));
     setCanyonStart(start);
@@ -267,6 +289,18 @@ export default function App() {
     [input]
   );
 
+  const onShallowsCheckpoint = useCallback((current: ShallowsSnapshot) => setShallows((old) => ({ ...old, current })), []);
+  const onEscaped = useCallback(
+    (outcome: ShallowsResult) => {
+      setEscaped(outcome);
+      setShallows({ current: null, finished: true, drumSaved: outcome.drumSaved });
+      input.unlock();
+      setScreen("ending");
+      setMenu("none");
+    },
+    [input]
+  );
+
   const onCanyonCheckpoint = useCallback((current: CanyonSnapshot) => setCanyon((old) => ({ ...old, current })), []);
   const onClimbed = useCallback(
     (outcome: CanyonResult) => {
@@ -296,6 +330,8 @@ export default function App() {
   const dropProgress = drop.current && drop.current.checkpoint !== "fall" ? drop.current : null;
 
   const ringsProgress = rings.current && rings.current.checkpoint !== "arrive" ? rings.current : null;
+
+  const shallowsProgress = shallows.current && shallows.current.checkpoint !== "landing" ? shallows.current : null;
 
   const canyonProgress = canyon.current && canyon.current.checkpoint !== "rim" ? canyon.current : null;
 
@@ -336,6 +372,15 @@ export default function App() {
       back: checkpointNames[(save.current ?? newRun).checkpoint],
       restart: () => playMission(newRun),
       resume: () => playMission(save.current ?? newRun)
+    },
+    shallows: {
+      name: "Low water",
+      place: "The shallows, Miller's planet",
+      about: "Search the shallows for a lost radio. Then look at the horizon, and run.",
+      going: shallowsProgress ? `Low water. ${shallowsCheckpoints[shallowsProgress.checkpoint]}.` : null,
+      back: shallowsCheckpoints[(shallows.current ?? newShallows).checkpoint],
+      restart: () => playShallows(newShallows),
+      resume: () => playShallows(shallows.current ?? newShallows)
     },
     canyon: {
       name: "All well",
@@ -453,6 +498,18 @@ export default function App() {
                 onCheckpoint={onRingsCheckpoint}
                 onComplete={onCrossed}
               />
+            ) : mission === "shallows" ? (
+              <LowWaterMission
+                input={input}
+                audio={audio}
+                start={shallowsStart}
+                useMarker={useMarker}
+                wayMarker={wayMarker}
+                onFrame={onFrame}
+                onView={setView}
+                onCheckpoint={onShallowsCheckpoint}
+                onComplete={onEscaped}
+              />
             ) : mission === "canyon" ? (
               <CanyonMission
                 input={input}
@@ -527,6 +584,8 @@ export default function App() {
                     ? { id: "go", label: "Let go", detail: "About three minutes. Ultron talks you through all of it.", onSelect: chosen.restart }
                     : mission === "rings"
                       ? { id: "go", label: "Go down", detail: "About five minutes. It's best with sound on.", onSelect: chosen.restart }
+                      : mission === "shallows"
+                      ? { id: "go", label: "Go down", detail: "About three minutes, mostly on foot. Ultron talks you through it.", onSelect: chosen.restart }
                       : mission === "canyon"
                         ? { id: "go", label: "Set down", detail: "About five minutes, all on foot. Ultron talks you through it.", onSelect: chosen.restart }
                         : { id: "go", label: "Fly in", detail: "The flight takes about half a minute. Ultron talks you through the rest.", onSelect: chosen.restart },
@@ -550,6 +609,12 @@ export default function App() {
                   <p>Relay Three is lost somewhere in Saturn's rings. It still calls, but so faintly that your own engines drown it out.</p>
                   <p>Fly in, let go of the burn, and listen. Turn until the tone is clear, push that way, and drift.</p>
                   <p>When you have woken it, its lamps lead up to the wormhole. Nothing here is chasing you.</p>
+                </div>
+              ) : mission === "shallows" ? (
+                <div className="briefing">
+                  <p>Relay Four has gone down on Miller's planet, with everyone's messages in its memory. The wreck lies in water you can stand in.</p>
+                  <p>Land, wade out, and bring back three pieces: the antenna, the power cell and the memory. The marker always shows the next one.</p>
+                  <p>You weigh a third more here, and one minute is two months on Earth. If the water starts to leave, so should you.</p>
                 </div>
               ) : mission === "canyon" ? (
                 <div className="briefing">
@@ -687,9 +752,9 @@ export default function App() {
             rows={[
               {
                 id: "next",
-                label: "Go on to Mann's planet",
-                detail: "The next mission: All well.",
-                onSelect: () => goOn("canyon")
+                label: "Go on to the shallows",
+                detail: "The next mission: Low water.",
+                onSelect: () => goOn("shallows")
               },
               { id: "title", label: "Finish", detail: "Back to the title.", onSelect: quit },
               { id: "again", label: "Fly it again", detail: "Same storm. Maybe a different choice.", onSelect: () => playMission(newRun) }
@@ -707,6 +772,41 @@ export default function App() {
               <div>
                 <dt>Old letters</dt>
                 <dd>{result.lettersSent ? "412 sent" : "Lost"}</dd>
+              </div>
+            </dl>
+          </Menu>
+        </div>
+      ) : null}
+
+      {screen === "ending" && mission === "shallows" ? (
+        <div className="menu-screen ending">
+          <Menu
+            title="Over the top"
+            volume={settings.volume}
+            onBack={quit}
+            rows={[
+              {
+                id: "next",
+                label: "Go on to Mann's planet",
+                detail: "The next mission: All well.",
+                onSelect: () => goOn("canyon")
+              },
+              { id: "title", label: "Finish", detail: "Back to the title.", onSelect: quit },
+              { id: "again", label: "Run it again", detail: "Same wave. Maybe a different choice.", onSelect: missions.shallows.restart }
+            ]}
+          >
+            <dl>
+              <div>
+                <dt>Your watch</dt>
+                <dd>{watchTime(escaped.elapsed)}</dd>
+              </div>
+              <div>
+                <dt>Earth</dt>
+                <dd>{earthTime(escaped.elapsed)}</dd>
+              </div>
+              <div>
+                <dt>Mail drum</dt>
+                <dd>{escaped.drumSaved ? "Carried out" : "Left to the sea"}</dd>
               </div>
             </dl>
           </Menu>
@@ -761,7 +861,7 @@ export default function App() {
                   {view.objective.title}. {view.objective.detail}
                   <span>
                     {watchTime(view.elapsed)} on your watch
-                    {mission === "relay" ? `, ${earthTime(view.elapsed)} on Earth` : ""}
+                    {mission === "relay" || mission === "shallows" ? `, ${earthTime(view.elapsed)} on Earth` : ""}
                   </span>
                 </p>
               ) : null}
