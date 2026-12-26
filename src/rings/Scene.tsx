@@ -38,8 +38,35 @@ function makeLump(seed: number, detail: number, dents = 9) {
   return joined;
 }
 
+/** The small moon: worn round, cratered, and with a ridge of ring ice that has settled along its middle. */
+function makeMoon() {
+  const joined = mergeVertices(new THREE.IcosahedronGeometry(1, 48).deleteAttribute("normal").deleteAttribute("uv"), 1e-4);
+  const points = joined.getAttribute("position");
+  const pick = (salt: number) => Math.abs(Math.sin(salt * 47.3 + 5.1) * 43758.5453) % 1;
+  const craters = Array.from({ length: 70 }, (_, index) => ({
+    way: new THREE.Vector3(pick(index) - 0.5, (pick(index + 100) - 0.5) * 0.9, pick(index + 200) - 0.5).normalize(),
+    wide: 0.04 + 0.3 * pick(index + 300) ** 4
+  }));
+  const at = new THREE.Vector3();
+  const { smoothstep } = THREE.MathUtils;
+  for (let index = 0; index < points.count; index += 1) {
+    at.fromBufferAttribute(points, index).normalize();
+    let size = 0.9 + 0.05 * Math.sin(at.x * 3.1 + 1) * Math.sin(at.z * 2.7) + 0.02 * Math.sin(at.x * 9 + at.y * 7) + 0.012 * Math.sin(at.z * 17 + at.y * 13);
+    craters.forEach(({ way, wide }) => {
+      const far = Math.acos(Math.min(1, at.dot(way))) / wide;
+      if (far > 1.7) return;
+      // A bowl, a raised rim, and a slope back down to the ground.
+      size += wide * (far < 1 ? -0.3 + 0.38 * far * far : 0.08 * smoothstep(1.7 - far, 0, 0.7));
+    });
+    size += 0.11 * Math.exp(-((at.y / 0.15) ** 2)) * (0.85 + 0.15 * Math.sin(Math.atan2(at.z, at.x) * 7));
+    points.setXYZ(index, at.x * size, at.y * size * 0.84, at.z * size);
+  }
+  joined.computeVertexNormals();
+  return joined;
+}
+
 /** Dirty water ice: pale, frosted, with darker dust in the hollows. Light comes a little way through it. */
-function makeIce(scale: number) {
+function makeIce(scale: number, large = false) {
   const material = new THREE.MeshStandardMaterial({ color: "#efece6", roughness: 0.72 });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.globe = skyUniforms.globe;
@@ -73,7 +100,13 @@ function makeIce(scale: number) {
           float fine = texture2D(globe, p.zy * 0.83).b * weight.x + texture2D(globe, p.xz * 0.83).b * weight.y + texture2D(globe, p.xy * 0.83).b * weight.z;
           frost = broad * 0.6 + fine * 0.4;
           diffuseColor.rgb *= mix(vec3(0.6, 0.55, 0.5), vec3(1.0, 1.02, 1.05), smoothstep(0.3, 0.56, frost));
-          diffuseColor.rgb *= 0.8 + 0.5 * fine;
+          diffuseColor.rgb *= 0.8 + 0.5 * fine;${
+            large
+              ? `
+          float grit = texture2D(globe, p.zy * 3.7).b * weight.x + texture2D(globe, p.xz * 3.7).b * weight.y + texture2D(globe, p.xy * 3.7).b * weight.z;
+          diffuseColor.rgb = mix(vec3(0.72, 0.69, 0.65), diffuseColor.rgb, 0.45) * (0.62 + 0.76 * grit);`
+              : ""
+          }
         }`
       )
       .replace(
@@ -83,8 +116,8 @@ function makeIce(scale: number) {
           // Small bumps from the same pattern, seen from three sides. The slope is read from the picture itself, so it stays smooth.
           vec3 p = spot * ${scale.toFixed(2)};
           vec3 slope = vec3(0.0);
-          for (int layer = 0; layer < 2; layer += 1) {
-            float size = layer == 0 ? 0.21 : 0.66;
+          for (int layer = 0; layer < ${large ? 3 : 2}; layer += 1) {
+            float size = layer == 0 ? 0.21 : layer == 1 ? 0.66 : 2.6;
             float step_ = layer == 0 ? 0.012 : 0.008;
             vec4 mid = vec4(texture2D(globe, p.zy * size).g, texture2D(globe, p.xz * size).g, texture2D(globe, p.xy * size).g, 0.0);
             vec3 w = abs(side);
@@ -278,13 +311,13 @@ export function Relay({ state }: { state: StateRef }) {
     });
     const top = lamp("#ff9a4d", 16, station);
     top.position.set(...lastLamp);
-    const shine = new THREE.PointLight("#ffbe78", 0, 170);
+    const shine = new THREE.PointLight("#ffd3a0", 0, 170);
     shine.position.set(0, 6, 14);
     station.add(shine);
     station.position.set(relay.x, relay.y, relay.z);
     group.add(station);
 
-    const moon = new THREE.Mesh(makeLump(11, 34, 5), makeIce(9));
+    const moon = new THREE.Mesh(makeMoon(), makeIce(9, true));
     moon.scale.setScalar(moonlet.size);
     moon.position.set(moonlet.x, moonlet.y, moonlet.z);
     group.add(moon);
@@ -334,7 +367,7 @@ export function Relay({ state }: { state: StateRef }) {
       sprite.material.opacity = on * (0.92 + 0.08 * Math.sin(elapsed * 9 + index * 2));
       sprite.visible = on > 0.01;
     });
-    shine.intensity = (awake ? 1 : lent * 0.8) * 5200 + beat * 260;
+    shine.intensity = (awake ? 1 : lent * 0.8) * 3000 + beat * 260;
     path.forEach((sprite, index) => {
       const on = index < lit;
       sprite.visible = on && phase === "climb";

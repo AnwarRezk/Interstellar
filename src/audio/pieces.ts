@@ -1,4 +1,4 @@
-/** The music for First collection and Jupiter drop. Written by tools/score/compose.py, which also says what each piece is for. */
+/** The music for First collection, Jupiter drop and Through the rings. Written by tools/score/compose.py, which also says what each piece is for. */
 export interface Piece {
   /** Files that play together. The second one is a layer that comes and goes. */
   files: [string] | [string, string];
@@ -8,7 +8,7 @@ export interface Piece {
   next: PieceName[];
 }
 
-export type PieceName = "quay" | "air" | "quiet" | "orbit" | "awayHome" | "awayShort" | "fall" | "skim" | "night" | "thrownVoices" | "thrownHiss";
+export type PieceName = "quay" | "air" | "quiet" | "orbit" | "awayHome" | "awayShort" | "fall" | "skim" | "night" | "thrownVoices" | "thrownHiss" | "rings" | "held" | "lamps" | "through" | "beyond" | "calledLight" | "calledDark";
 
 const file = {
   quay: new URL("../assets/score/quay.mp3", import.meta.url).href,
@@ -26,7 +26,16 @@ const file = {
   night: new URL("../assets/score/night.mp3", import.meta.url).href,
   nightStar: new URL("../assets/score/night-star.mp3", import.meta.url).href,
   thrownVoices: new URL("../assets/score/thrown-voices.mp3", import.meta.url).href,
-  thrownHiss: new URL("../assets/score/thrown-hiss.mp3", import.meta.url).href
+  thrownHiss: new URL("../assets/score/thrown-hiss.mp3", import.meta.url).href,
+  rings: new URL("../assets/score/rings.mp3", import.meta.url).href,
+  held: new URL("../assets/score/held.mp3", import.meta.url).href,
+  lamps: new URL("../assets/score/lamps.mp3", import.meta.url).href,
+  lampsHigh: new URL("../assets/score/lamps-high.mp3", import.meta.url).href,
+  through: new URL("../assets/score/through.mp3", import.meta.url).href,
+  beyond: new URL("../assets/score/beyond.mp3", import.meta.url).href,
+  beyondLight: new URL("../assets/score/beyond-light.mp3", import.meta.url).href,
+  calledLight: new URL("../assets/score/called-light.mp3", import.meta.url).href,
+  calledDark: new URL("../assets/score/called-dark.mp3", import.meta.url).href
 };
 
 export const pieces: Record<PieceName, Piece> = {
@@ -40,7 +49,14 @@ export const pieces: Record<PieceName, Piece> = {
   skim: { files: [file.skim, file.skimBurn], round: 40, next: ["night"] },
   night: { files: [file.night, file.nightStar], round: 36, next: ["thrownVoices", "thrownHiss"] },
   thrownVoices: { files: [file.thrownVoices], round: null, next: [] },
-  thrownHiss: { files: [file.thrownHiss], round: null, next: [] }
+  thrownHiss: { files: [file.thrownHiss], round: null, next: [] },
+  rings: { files: [file.rings], round: 56, next: ["held"] },
+  held: { files: [file.held], round: 25.2, next: ["lamps"] },
+  lamps: { files: [file.lamps, file.lampsHigh], round: 32, next: ["through"] },
+  through: { files: [file.through], round: 48, next: ["beyond"] },
+  beyond: { files: [file.beyond, file.beyondLight], round: 32, next: ["calledLight", "calledDark"] },
+  calledLight: { files: [file.calledLight], round: null, next: [] },
+  calledDark: { files: [file.calledDark], round: null, next: [] }
 };
 
 /** What should be heard now. */

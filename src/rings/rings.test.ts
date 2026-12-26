@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { pieces, type PieceName } from "../audio/pieces";
 import { idleInput, type InputFrame } from "../input/frame";
 import { RingsGuide } from "./guide";
+import { musicFor } from "./music";
 import { away, chunksAround, gapRadius, hole, lamps, relay, start } from "./path";
 import { canAnswer, canCall, createRings, goal, holeOffset, offset, speed, stepRings, toneOffset, waypoint, type Checkpoint, type Phase, type RingsState } from "./rings";
 import { parseSave } from "./save";
@@ -228,6 +230,29 @@ describe("guidance", () => {
     const { ship } = createRings();
     expect(away(ship, start)).toBe(0);
     expect(Math.abs(offset(createRings(), { x: 0, y: 0, z: 0 }).yaw)).toBeGreaterThan(0.2);
+  });
+});
+
+describe("music", () => {
+  it("is silent while the player listens, has every next piece loading in time, and ends by the answer", () => {
+    [true, false].forEach((answer) => {
+      const heard: PieceName[] = [];
+      const player = new Player(createRings());
+      while (!over(player.state)) {
+        player.follow(answer);
+        const { piece, layer } = musicFor(player.state);
+        if (["drift", "near", "berth"].includes(player.state.phase)) expect(piece).toBeNull();
+        expect(layer).toBeGreaterThanOrEqual(0);
+        expect(layer).toBeLessThanOrEqual(1);
+        if (!piece) continue;
+        if (layer > 0) expect(pieces[piece].files).toHaveLength(2);
+        const before = heard[heard.length - 1];
+        if (piece === before) continue;
+        if (before) expect(pieces[before].next).toContain(piece);
+        heard.push(piece);
+      }
+      expect(heard).toEqual(["rings", "held", "lamps", "through", "beyond", answer ? "calledLight" : "calledDark"]);
+    });
   });
 });
 

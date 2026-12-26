@@ -185,7 +185,7 @@ export const RingsMission = memo(function RingsMission({ input, audio, start, wa
     if (skyLight.current) {
       skyLight.current.color.copy(colours.far).lerp(colours.home, home);
       skyLight.current.groundColor.copy(colours.farLow).lerp(colours.homeLow, home);
-      skyLight.current.intensity = 0.5 + 0.75 * home;
+      skyLight.current.intensity = 0.85 + 0.4 * home;
     }
     if (lampLight.current) lampLight.current.intensity = lampsOn.current * 420;
 
@@ -216,7 +216,8 @@ export const RingsMission = memo(function RingsMission({ input, audio, start, wa
 
   return (
     <>
-      <mesh material={sky} frustumCulled={false} renderOrder={-1}>
+      {/* Drawn after everything solid, so only the sky that can be seen is worked out. */}
+      <mesh material={sky} frustumCulled={false} renderOrder={1}>
         <sphereGeometry args={[1, 32, 20]} />
       </mesh>
       <hemisphereLight ref={skyLight} />

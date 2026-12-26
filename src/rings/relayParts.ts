@@ -17,6 +17,8 @@ export function buildRelay() {
   pile.add("room", new THREE.CylinderGeometry(2.6, 3.2, 17, 8).translate(0, 3, 0));
   [-4.5, 0, 4.5, 9].forEach((y) => pile.add("steel", new THREE.CylinderGeometry(3.35, 3.35, 0.5, 8).translate(0, y, 0)));
   pile.add("door", new THREE.CylinderGeometry(1.9, 2.6, 2.4, 8).translate(0, 12.7, 0));
+  // Three bands for Relay Three.
+  [5.7, 6.7, 7.7].forEach((y) => pile.add("door", new THREE.CylinderGeometry(2.86, 2.9, 0.55, 8).translate(0, y, 0)));
   [0, 1, 2].forEach((leg) => {
     const angle = (leg / 3) * Math.PI * 2 + 0.5;
     const [x, z] = [Math.cos(angle), Math.sin(angle)];

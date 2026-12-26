@@ -110,7 +110,7 @@ The second mission: fall towards Jupiter, skim its clouds for speed, and fly the
 
 ## Through the rings
 
-The third mission, and the quiet one: find a relay in Saturn's rings that can only be heard while the engines are off, lend it the ship's power, choose whether to answer the message it kept, and follow its lamps through the wormhole. The nearer the nose is to the relay, the clearer its tone, and a circle on the screen shows the same thing for anyone playing without sound. The rules are in `src/rings/rings.ts` and the places in `src/rings/path.ts`. Saturn, its rings and the wormhole are worked out for every pixel in `src/rings/sky.ts`, which follows each ray of light through the wormhole, so the far side is really seen through it. This is an early version, and its music is borrowed from the first two missions.
+The third mission, and the quiet one: find a relay in Saturn's rings that can only be heard while the engines are off, lend it the ship's power, choose whether to answer the message it kept, and follow its lamps through the wormhole. The nearer the nose is to the relay, the clearer its tone, and a circle on the screen shows the same thing for anyone playing without sound. The rules are in `src/rings/rings.ts` and the places in `src/rings/path.ts`. Saturn, its rings and the wormhole are worked out for every pixel in `src/rings/sky.ts`, which follows each ray of light through the wormhole, so the far side is really seen through it. The music stops while the player listens. When the relay wakes, its tone turns out to be the top note of the next chord, and beyond the wormhole the tune is played upside down.
 
 ## Relay Four
 
