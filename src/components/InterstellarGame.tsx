@@ -1,5 +1,5 @@
 import { useFrame, useThree } from "@react-three/fiber";
-import { Dispatch, SetStateAction, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import {
   journeyNodes,
@@ -8,15 +8,26 @@ import {
   type PlanetVisualKind,
   type ScenicBody
 } from "../data/journey";
-import { useKeyboard } from "../game/useKeyboard";
+import { idleInput, type InputFrame } from "../input/frame";
+import type { InputManager } from "../input/InputManager";
+import { makeSteering, steer } from "../flight/steering";
 import { clampVectorLength, damp } from "../game/math";
-import type { HudState } from "./HUD";
+import type { Line } from "../guide/cast";
+import type { Hint } from "../guide/Coach";
+import { JourneyGuide } from "../guide/journeyGuide";
 import { Planet } from "./Planet";
 import { Ship } from "./Ship";
 import { Starfield, WormholeTunnel } from "./SpaceEnvironment";
 
+export interface JourneyView {
+  line: Line | null;
+  hint: Hint | null;
+}
+
 interface InterstellarGameProps {
-  onHudUpdate: Dispatch<SetStateAction<HudState>>;
+  input: InputManager;
+  onView: (view: JourneyView) => void;
+  onFrame: (seconds: number) => void;
 }
 
 interface SpaceBody {
@@ -26,7 +37,6 @@ interface SpaceBody {
   position: [number, number, number];
   radius: number;
   landable: boolean;
-  description: string;
 }
 
 interface FlightState {
@@ -34,8 +44,6 @@ interface FlightState {
   speed: number;
   transitionTimer: number;
   hudClock: number;
-  yaw: number;
-  pitch: number;
 }
 
 interface FlightSnapshot {
@@ -45,6 +53,8 @@ interface FlightSnapshot {
 }
 
 const up = new THREE.Vector3(0, 1, 0);
+const launchHeading = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.03, 0, 0, "YXZ"));
+const maxTurnRate = 1.5;
 const startPosition = new THREE.Vector3(0, 9, 34);
 const gargantuaPosition = new THREE.Vector3(1180, -112, -12450);
 const gargantuaRadius = 185;
@@ -76,27 +86,6 @@ function seededParticleNoise(seed: number) {
   };
 }
 
-function scenicDescription(body: ScenicBody) {
-  switch (body.visualKind) {
-    case "mars":
-      return "Mars: dusty red terrain, thin atmosphere, polar ice haze.";
-    case "moon":
-      return "Moon: small grey companion world, cratered and airless near Earth.";
-    case "sun":
-      return "Sun: distant solar anchor, bright and unreachable from this flight corridor.";
-    case "jupiter":
-      return "Jupiter: immense banded gas giant with a red storm system.";
-    case "saturn":
-      return "Saturn: ring plane ahead, pale gold atmosphere, dense icy ring field.";
-    case "asteroidBelt":
-      return "Asteroid belt: tumbling rock fragments across the transfer route.";
-    case "gargantua":
-      return "Gargantua: event horizon, photon ring, and violent accretion disk.";
-    default:
-      return body.label;
-  }
-}
-
 function allBodies() {
   const nodeBodies: SpaceBody[] = journeyNodes.map((node) => ({
     id: node.id,
@@ -104,8 +93,7 @@ function allBodies() {
     visualKind: node.visualKind,
     position: node.position,
     radius: node.radius,
-    landable: landableKinds.has(node.visualKind),
-    description: node.scanText
+    landable: landableKinds.has(node.visualKind)
   }));
 
   const scenicBodies: SpaceBody[] = [];
@@ -117,8 +105,7 @@ function allBodies() {
         visualKind: body.visualKind,
         position: body.positionOffset,
         radius: body.radius,
-        landable: landableKinds.has(body.visualKind),
-        description: scenicDescription(body)
+        landable: landableKinds.has(body.visualKind)
       });
     });
   });
@@ -188,16 +175,6 @@ function isRevealed(body: SpaceBody, position: THREE.Vector3) {
   return surfaceDistanceTo(body, position) < revealDistanceFor(body);
 }
 
-function promptFor(body: SpaceBody, distance: number, phase: FlightState["phase"]) {
-  if (phase === "destroyed") return "The ship was torn apart by Gargantua. Press R to restart near Earth.";
-  if (phase === "landed") return "R to take off. Look around the surface vignette.";
-  if (phase === "transition") return "Wormhole transit. Hold steady.";
-  if (body.visualKind === "wormhole" && distance < wormholeEntryRange) return "Press Space to cross the wormhole.";
-  if (body.landable && distance < landingRange) return `Press E to land on ${body.label}.`;
-  if (body.visualKind === "sun") return "The Sun is a distant visual landmark, not a reachable target.";
-  return "Free flight: steer anywhere. Approach a landable world and press E.";
-}
-
 function isSolarSideBody(body: SpaceBody) {
   return (
     body.id === "earth" ||
@@ -221,21 +198,16 @@ function isGargantuaSystemBody(body: SpaceBody) {
   );
 }
 
-export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
-  const keys = useKeyboard();
+export function InterstellarGame({ input, onView, onFrame }: InterstellarGameProps) {
   const ship = useRef<THREE.Group>(null);
   const velocity = useRef(new THREE.Vector3(0, 0, -46));
-  const mouseSteer = useRef({ x: 0, y: 0 });
-  const previousInteract = useRef(false);
-  const previousSpace = useRef(false);
-  const previousTakeoff = useRef(false);
+  const heading = useRef(launchHeading.clone());
+  const steering = useRef(makeSteering());
   const state = useRef<FlightState>({
     phase: "launch",
     speed: 58,
     transitionTimer: 0,
-    hudClock: 0,
-    yaw: 0,
-    pitch: -0.03
+    hudClock: 0
   });
   const bodies = useMemo(() => allBodies(), []);
   const [landedBody, setLandedBody] = useState<SpaceBody | null>(null);
@@ -263,6 +235,10 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
     [flightSnapshot.position, visibleBodies]
   );
   const { camera, scene } = useThree();
+  const heard = useRef<InputFrame>({ ...idleInput });
+  const heardFor = useRef(0);
+  const guide = useRef<JourneyGuide>(null!);
+  if (!guide.current) guide.current = new JourneyGuide();
 
   useEffect(() => {
     scene.fog = new THREE.FogExp2("#02040b", 0.00014);
@@ -271,27 +247,26 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
     };
   }, [scene]);
 
-  useEffect(() => {
-    const onPointerMove = (event: PointerEvent) => {
-      mouseSteer.current.x = (event.clientX / window.innerWidth - 0.5) * 2;
-      mouseSteer.current.y = (event.clientY / window.innerHeight - 0.5) * 2;
-    };
-    window.addEventListener("pointermove", onPointerMove);
-    return () => window.removeEventListener("pointermove", onPointerMove);
-  }, []);
+  useEffect(
+    () => () => {
+      camera.up.copy(up);
+    },
+    [camera]
+  );
 
   useFrame((_, rawDt) => {
+    onFrame(rawDt);
     const dt = Math.min(rawDt, 0.05);
     const shipGroup = ship.current;
     if (!shipGroup) return;
 
     const flight = state.current;
-    const interactPressed = keys.current.scanPressed || (keys.current.scan && !previousInteract.current);
-    const spacePressed = keys.current.transitionPressed || (keys.current.transition && !previousSpace.current);
-    const takeoffPressed = keys.current.takeoffPressed || (keys.current.takeoff && !previousTakeoff.current);
-    keys.current.scanPressed = false;
-    keys.current.transitionPressed = false;
-    keys.current.takeoffPressed = false;
+    const controls = input.poll("flight");
+    const interactPressed = controls.interact;
+    const spacePressed = controls.jump;
+    const takeoffPressed = controls.takeoff;
+    const thrusting = controls.moveY > 0.05;
+    const braking = controls.moveY < -0.05;
 
     if (destroyedAt) {
       flight.phase = "destroyed";
@@ -307,8 +282,8 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
         velocity.current.set(0, 0, -46);
         flight.phase = "launch";
         flight.speed = 58;
-        flight.yaw = 0;
-        flight.pitch = -0.03;
+        heading.current.copy(launchHeading);
+        steering.current = makeSteering();
         setHasCrossedWormhole(false);
         setDestroyedAt(null);
       }
@@ -316,6 +291,7 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
       flight.phase = "landed";
       shipGroup.visible = false;
       const landingOrigin = shipGroup.position;
+      camera.up.copy(up);
       camera.position.lerp(landingOrigin.clone().add(new THREE.Vector3(0, 7.5, 18)), 1 - Math.exp(-dt * 5.4));
       camera.lookAt(landingOrigin.clone().add(new THREE.Vector3(0, 2.6, -16)));
 
@@ -327,6 +303,8 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
         flight.phase = "launch";
         flight.speed = 72;
         velocity.current.copy(launchDirection).multiplyScalar(72);
+        heading.current.setFromRotationMatrix(new THREE.Matrix4().lookAt(new THREE.Vector3(), launchDirection, up));
+        steering.current = makeSteering();
         setLandedBody(null);
       }
     } else if (flight.phase === "transition") {
@@ -346,37 +324,37 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
       }
     } else {
       shipGroup.visible = true;
-      const yawInput =
-        (Number(keys.current.left) - Number(keys.current.right)) * 1.35 - mouseSteer.current.x * 0.65;
-      const pitchInput =
-        (Number(keys.current.up) - Number(keys.current.down)) * 1.05 - mouseSteer.current.y * 0.45;
-
-      flight.yaw += yawInput * dt;
-      flight.pitch = THREE.MathUtils.clamp(flight.pitch + pitchInput * dt, -1.25, 1.25);
-
-      const quaternion = new THREE.Quaternion().setFromEuler(
-        new THREE.Euler(flight.pitch, flight.yaw, 0, "YXZ")
-      );
+      const turn = steer(steering.current, controls, maxTurnRate, dt);
+      const quaternion = heading.current;
+      quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(turn.pitch, turn.yaw, turn.roll, "YXZ")));
+      if (input.settings.flightAssist && Math.abs(controls.moveX) < 0.05) {
+        // Ease the wings level, except when pointing almost straight up or down.
+        const side = new THREE.Vector3(1, 0, 0).applyQuaternion(quaternion);
+        const climb = Math.abs(new THREE.Vector3(0, 0, -1).applyQuaternion(quaternion).y);
+        const strength = 1 - THREE.MathUtils.smoothstep(climb, 0.75, 0.97);
+        const above = new THREE.Vector3(0, 1, 0).applyQuaternion(quaternion);
+        const level = -Math.atan2(side.y, above.y) * strength * (1 - Math.exp(-dt * 1.6));
+        quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), level));
+      }
+      quaternion.normalize();
       const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(quaternion).normalize();
-      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(quaternion).normalize();
       const lift = new THREE.Vector3(0, 1, 0).applyQuaternion(quaternion).normalize();
 
-      const targetSpeed = keys.current.back
+      const targetSpeed = braking
         ? Math.max(8, flight.speed - 140 * dt)
-        : keys.current.forward
-          ? keys.current.boost
+        : thrusting
+          ? controls.boost
             ? 390
             : 215
           : Math.max(32, flight.speed * 0.996);
 
-      flight.speed = damp(flight.speed, targetSpeed, keys.current.forward || keys.current.back ? 2.4 : 0.45, dt);
+      flight.speed = damp(flight.speed, targetSpeed, thrusting || braking ? 2.4 : 0.45, dt);
       const desiredVelocity = forward.clone().multiplyScalar(flight.speed);
-      desiredVelocity.addScaledVector(right, (Number(keys.current.right) - Number(keys.current.left)) * 7);
-      desiredVelocity.addScaledVector(lift, (Number(keys.current.up) - Number(keys.current.down)) * 5);
       velocity.current.lerp(desiredVelocity, 1 - Math.exp(-dt * 1.8));
-      clampVectorLength(velocity.current, keys.current.boost ? 420 : 260);
+      clampVectorLength(velocity.current, controls.boost ? 420 : 260);
       shipGroup.position.addScaledVector(velocity.current, dt);
-      shipGroup.quaternion.slerp(quaternion, 1 - Math.exp(-dt * 8));
+      const bank = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), steering.current.yawRate * 0.4);
+      shipGroup.quaternion.slerp(quaternion.clone().multiply(bank), 1 - Math.exp(-dt * 8));
 
       if (hasCrossedWormhole) {
         const toGargantua = gargantuaPosition.clone().sub(shipGroup.position);
@@ -435,11 +413,11 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
         flight.phase = shipGroup.position.z > -120 ? "launch" : "cruise";
       }
       const cameraDirection = velocity.current.lengthSq() > 4 ? velocity.current.clone().normalize() : forward;
-      const cameraRight = new THREE.Vector3().crossVectors(cameraDirection, up).normalize();
+      const cameraRight = new THREE.Vector3().crossVectors(cameraDirection, lift).normalize();
       const cameraTarget = shipGroup.position
         .clone()
         .addScaledVector(cameraDirection, -28)
-        .addScaledVector(up, 10)
+        .addScaledVector(lift, 10)
         .addScaledVector(cameraRight, 3);
       const gargantuaProximity = hasCrossedWormhole
         ? 1 - THREE.MathUtils.smoothstep(gargantuaPosition.distanceTo(shipGroup.position), 260, 1600)
@@ -447,77 +425,59 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
       const launchTremor = shipGroup.position.z > -420 ? 1 - THREE.MathUtils.smoothstep(-shipGroup.position.z, 0, 420) : 0;
       const speedTremor = THREE.MathUtils.clamp(flight.speed / 420, 0, 1);
       const shakeStrength =
-        (keys.current.boost ? 0.7 : 0.16) * speedTremor + launchTremor * 0.22 + gargantuaProximity * 0.85;
+        ((controls.boost ? 0.7 : 0.16) * speedTremor + launchTremor * 0.22 + gargantuaProximity * 0.85) *
+        input.settings.cameraMotion;
       const shake = new THREE.Vector3(
         Math.sin(performance.now() * 0.018) * shakeStrength,
         Math.cos(performance.now() * 0.015) * shakeStrength * 0.7,
         Math.sin(performance.now() * 0.011) * shakeStrength
       );
       camera.position.lerp(cameraTarget.add(shake), 1 - Math.exp(-dt * 3.4));
+      camera.up.lerp(lift, 1 - Math.exp(-dt * 4)).normalize();
       camera.lookAt(shipGroup.position.clone().addScaledVector(cameraDirection, 22));
     }
 
-    previousInteract.current = keys.current.scan;
-    previousSpace.current = keys.current.transition;
-    previousTakeoff.current = keys.current.takeoff;
-
     flight.hudClock += dt;
+    // The guide listens ten times a second, so keep the strongest of everything pressed in between.
+    heardFor.current += dt;
+    (Object.keys(idleInput) as (keyof InputFrame)[]).forEach((name) => {
+      const now = controls[name];
+      if (typeof now === "boolean") heard.current = { ...heard.current, [name]: now || heard.current[name] };
+      else if (Math.abs(now) > Math.abs(heard.current[name] as number)) heard.current = { ...heard.current, [name]: now };
+    });
     if (flight.hudClock > 0.1) {
       flight.hudClock = 0;
       const currentPosition = shipGroup.position;
       setFlightSnapshot({
         position: currentPosition.clone(),
         speed: flight.speed,
-        boost: keys.current.boost
+        boost: controls.boost
       });
-      const nearest = landedBody
-        ? { body: landedBody, distance: 0 }
-        : nearestBody(currentPosition, visibleBodies);
-      const gargantuaDistance = hasCrossedWormhole
-        ? Math.max(0, gargantuaPosition.distanceTo(currentPosition) - 185)
-        : Infinity;
-      const sun = !hasCrossedWormhole ? visibleBodies.find((body) => body.visualKind === "sun") : undefined;
-      const sunDistance = sun
-        ? Math.max(0, vectorFromTuple(sun.position).distanceTo(currentPosition) - sun.radius)
-        : Infinity;
-      const warning =
-        flight.phase === "destroyed"
-          ? "Destroyed"
-          : flight.phase === "transition"
-          ? "Wormhole"
-          : sunDistance < solarExclusionDistance + 80
-            ? "Solar exclusion"
-          : gargantuaDistance < 340
-            ? "Gravity shear"
-            : landedBody
-              ? "Surface"
-              : "";
-
-      onHudUpdate({
-        title:
-          flight.phase === "destroyed"
-            ? "Ship Destroyed"
-            : landedBody
-              ? `${landedBody.label} Surface`
-              : nearest.body.label,
-        body:
-          flight.phase === "destroyed"
-            ? "Gargantua's event horizon swallowed the Endurance. The ship broke apart before any escape burn could matter."
-            : landedBody
-              ? landingDescription(landedBody.visualKind)
-              : nearest.body.description,
-        phase: flight.phase === "landed" || flight.phase === "destroyed" ? "arrival" : flight.phase,
-        speed: flight.speed,
-        distance: nearest.distance,
-        scanProgress: 0,
-        prompt:
-          flight.phase === "destroyed"
-            ? promptFor(nearest.body, nearest.distance, "destroyed")
-            : landedBody
-              ? promptFor(landedBody, 0, "landed")
-              : promptFor(nearest.body, nearest.distance, flight.phase),
-        warning
-      });
+      const nearest = landedBody ? { body: landedBody, distance: 0 } : nearestBody(currentPosition, visibleBodies);
+      const landing = nearestLandable(currentPosition, visibleBodies);
+      const surface = (kind: PlanetVisualKind) => {
+        const body = visibleBodies.find((candidate) => candidate.visualKind === kind);
+        return body ? surfaceDistanceTo(body, currentPosition) : Infinity;
+      };
+      const talkable = nearest.body.visualKind !== "sun" && nearest.body.id !== "earth" && isRevealed(nearest.body, currentPosition);
+      onView(
+        guide.current.step(
+          {
+            phase: flight.phase,
+            near: talkable ? nearest.body.id : null,
+            landed: landedBody !== null,
+            canLand: !landedBody && landing !== undefined && landing.distance < landingRange,
+            canCross: surface("wormhole") < wormholeEntryRange,
+            crossed: hasCrossedWormhole,
+            tooHot: surface("sun") < solarExclusionDistance + 80,
+            tooHeavy: hasCrossedWormhole && gargantuaPosition.distanceTo(currentPosition) < 525
+          },
+          heard.current,
+          heardFor.current
+        )
+      );
+      heard.current = { ...idleInput };
+      heardFor.current = 0;
     }
   });
 
@@ -560,7 +520,7 @@ export function InterstellarGame({ onHudUpdate }: InterstellarGameProps) {
   );
 }
 
-function StartupPosition({ ship }: { ship: React.RefObject<THREE.Group> }) {
+function StartupPosition({ ship }: { ship: React.RefObject<THREE.Group | null> }) {
   useEffect(() => {
     if (ship.current) {
       ship.current.position.copy(startPosition);
@@ -924,25 +884,6 @@ function DestroyedShipEffect({ position }: { position: THREE.Vector3 }) {
       ))}
     </group>
   );
-}
-
-function landingDescription(kind: PlanetVisualKind) {
-  switch (kind) {
-    case "earth":
-      return "Low orbit return view: blue atmosphere, cloud light, and the ocean curvature below.";
-    case "mars":
-      return "Dust-red ground, thin amber sky, scattered basalt rocks, and a distant cold horizon.";
-    case "moon":
-      return "Airless grey regolith, sharp craters, and Earth hanging huge over the horizon.";
-    case "millerWater":
-      return "A shallow reflective ocean stretches to the horizon. Slow tidal walls move under Gargantua's light.";
-    case "mannIce":
-      return "White-grey ice flats, jagged frozen ridges, and drifting snow haze across a hostile world.";
-    case "edmundHabitable":
-      return "Rock, moss-green vegetation, thin clouds, and warm light: a world that might hold a future.";
-    default:
-      return "Surface contact established.";
-  }
 }
 
 function LandingScenery({ body, anchor }: { body: SpaceBody; anchor: THREE.Vector3 }) {
