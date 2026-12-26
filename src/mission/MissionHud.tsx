@@ -2,24 +2,31 @@ import type { RefObject } from "react";
 import { Dialogue, HintView, KeyCap } from "../guide/Dialogue";
 import type { InputManager } from "../input/InputManager";
 import type { FailReason as CollectionFail } from "../collection/collection";
+import type { FailReason as DropFail } from "../jupiter/drop";
 import type { FailReason } from "./mission";
 import type { MissionView } from "./MillerMission";
 import { earthTime } from "./time";
 
-const failText: Record<FailReason | CollectionFail, string> = {
+const failText: Record<FailReason | CollectionFail | DropFail, string> = {
   sea: "The sea took you.",
   fall: "You fell too far.",
   flooded: "The pump hall filled before the pumps ran.",
   sunk: "The station went under with you on it.",
   crash: "The ship didn't make it.",
   struck: "You hit the container.",
-  low: "You dropped too low, and the air took the ship."
+  low: "You dropped too low, and the air took the ship.",
+  burned: "You flew too low, and the ship burned up.",
+  cloud: "You flew into a storm cloud."
 };
 
 /** What any mission can put on the screen. */
 export interface HudView extends Pick<MissionView, "goal" | "outside" | "use" | "progress" | "hint" | "line" | "elapsed" | "announceTime" | "seaUrgency"> {
   phase: string;
   failReason: keyof typeof failText | null;
+  /** How hot the ship is, from 0 to 1. */
+  heat?: number;
+  /** A part of the ship that has just stopped, or come back. */
+  notice?: { text: string; working: boolean } | null;
 }
 
 interface MissionHudProps {
@@ -35,6 +42,7 @@ export function MissionHud({ view, input, useMarker, wayMarker }: MissionHudProp
   return (
     <div className="mission-hud">
       {view.seaUrgency > 0 ? <div className="danger" style={{ opacity: view.seaUrgency * view.seaUrgency }} /> : null}
+      {view.heat ? <div className="danger hot" style={{ opacity: view.heat }} /> : null}
       <div className="way" ref={wayMarker} hidden>
         <svg viewBox="0 0 40 40" aria-hidden="true">
           <path className="point" d="M20 4 30 18H10z" />
@@ -48,6 +56,11 @@ export function MissionHud({ view, input, useMarker, wayMarker }: MissionHudProp
           <b>{view.goal.title}</b>
           <span>{view.goal.detail}</span>
         </div>
+      ) : null}
+      {view.notice ? (
+        <p className={view.notice.working ? "notice working" : "notice"} key={`${view.notice.text}${view.notice.working}`}>
+          <b>{view.notice.text}</b> {view.notice.working ? "working again" : "lost"}
+        </p>
       ) : null}
       {view.announceTime ? (
         <p className="time-passed">

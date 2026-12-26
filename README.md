@@ -104,9 +104,13 @@ pip install numpy   # ffmpeg has to be installed as well
 python tools/score/compose.py
 ```
 
+## Jupiter drop
+
+The second mission, in plain shapes for now: fall towards Jupiter, skim its clouds for speed, and fly the night side by eye while the radiation knocks out the radio, the range, the marker and Pell's cameras. Everything is drawn relative to the ship, and Jupiter, its ring, the sun and Saturn are worked out in the sky shader. The path and the clouds are in `src/jupiter/path.ts`, the rules in `src/jupiter/drop.ts`. Its music is borrowed from First collection.
+
 ## Relay Four
 
-The first campaign mission, in plain shapes for now: land on a failing relay station on Miller's planet, get it running, and leave before it sinks. The rules in `src/mission/` run without any graphics, so `npm test` plays the whole mission from start to finish.
+Land on a failing relay station on Miller's planet, get it running, and leave before it sinks. The rules in `src/mission/` run without any graphics, so `npm test` plays the whole mission from start to finish.
 
 ## Ship Model
 

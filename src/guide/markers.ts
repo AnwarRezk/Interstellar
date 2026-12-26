@@ -24,11 +24,11 @@ export function placeUseMarker(element: HTMLElement, at: Place, camera: THREE.Ca
   element.style.top = `${down * 100}%`;
 }
 
-/** The marker that leads to the next place. At the edge of the picture it turns into an arrow. */
+/** The marker that leads to the next place. At the edge of the picture it turns into an arrow. A `label` replaces the name and distance. */
 export class WayMarker {
   private shown: Place | null = null;
 
-  place(element: HTMLElement, next: (Place & { name: string }) | null, hidden: boolean, camera: THREE.PerspectiveCamera, picture: Picture, dt: number) {
+  place(element: HTMLElement, next: (Place & { name: string; label?: string }) | null, hidden: boolean, camera: THREE.PerspectiveCamera, picture: Picture, dt: number) {
     element.hidden = !next || hidden;
     if (!next) this.shown = null;
     if (!next || hidden) return;
@@ -62,7 +62,7 @@ export class WayMarker {
     const [icon, label] = [element.children[0] as SVGElement, element.children[1]];
     icon.style.transform = outside ? `rotate(${Math.atan2(across * camera.aspect, up)}rad)` : "";
     const metres = Math.round(Math.hypot(next.x - camera.position.x, next.y - camera.position.y, next.z - camera.position.z));
-    const text = `${next.name}, ${metres} m`;
+    const text = next.label ?? `${next.name}, ${metres} m`;
     if (label.textContent !== text) label.textContent = text;
   }
 }
