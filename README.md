@@ -91,7 +91,7 @@ Every key can be changed in Settings. A gamepad works too.
 
 ## Guidance
 
-Nothing stays on the screen while you play. Pell, the Godwit's flight system, and Okafor, who runs the mail route, guide you by talking. A control appears only at the moment it is needed, and goes away for good once you have used it. The lines and lessons are in `src/guide/` and `src/mission/script.ts`.
+Nothing stays on the screen while you play. Ultron, the Godwit's flight system, and Okafor, who runs the mail route, guide you by talking. A control appears only at the moment it is needed, and goes away for good once you have used it. The lines and lessons are in `src/guide/` and `src/mission/script.ts`.
 
 ## First collection
 
@@ -106,7 +106,11 @@ python tools/score/compose.py
 
 ## Jupiter drop
 
-The second mission: fall towards Jupiter, skim its clouds for speed, and fly the night side by eye while the radiation knocks out the radio, the range, the marker and Pell's cameras. Everything is drawn relative to the ship, and Jupiter, its ring, the sun and Saturn are worked out in the sky shader. The clouds close by are drawn as volumes at a lower resolution (`src/jupiter/clouds.ts`) and laid over it. Jupiter's map is our own, painted by `python tools/jupiter/bake_clouds.py`. The path and where the storm clouds stand are in `src/jupiter/path.ts`, the rules in `src/jupiter/drop.ts`. The music follows the flight: Jupiter's own part grows as the planet does, a second layer opens while the burn is held, and the ending hums along only if the recorded voices were saved.
+The second mission: fall towards Jupiter, skim its clouds for speed, and fly the night side by eye while the radiation knocks out the radio, the range, the marker and Ultron's cameras. Everything is drawn relative to the ship, and Jupiter, its ring, the sun and Saturn are worked out in the sky shader. The clouds close by are drawn as volumes at a lower resolution (`src/jupiter/clouds.ts`) and laid over it. Jupiter's map is our own, painted by `python tools/jupiter/bake_clouds.py`. The path and where the storm clouds stand are in `src/jupiter/path.ts`, the rules in `src/jupiter/drop.ts`. The music follows the flight: Jupiter's own part grows as the planet does, a second layer opens while the burn is held, and the ending hums along only if the recorded voices were saved.
+
+## Through the rings
+
+The third mission, and the quiet one: find a relay in Saturn's rings that can only be heard while the engines are off, lend it the ship's power, choose whether to answer the message it kept, and follow its lamps through the wormhole. The nearer the nose is to the relay, the clearer its tone, and a circle on the screen shows the same thing for anyone playing without sound. The rules are in `src/rings/rings.ts` and the places in `src/rings/path.ts`. Saturn, its rings and the wormhole are worked out for every pixel in `src/rings/sky.ts`, which follows each ray of light through the wormhole, so the far side is really seen through it. The music stops while the player listens. When the relay wakes, its tone turns out to be the top note of the next chord, and beyond the wormhole the tune is played upside down.
 
 ## Relay Four
 

@@ -38,16 +38,29 @@ export function HintView({ hint, input }: { hint: Hint; input: InputManager }) {
 function Portrait({ speaker }: { speaker: Speaker }) {
   return (
     <svg className="portrait" viewBox="0 0 96 96" aria-hidden="true">
-      {speaker === "Pell" ? (
+      {speaker === "Ultron" ? (
         <>
+          {/* Our own machine, built like the Godwit: a squat enamel head, an orange cap, and two unequal lenses. */}
           <rect width="96" height="96" fill="#17383b" />
-          <circle cx="50" cy="45" r="31" fill="#23595a" />
-          {/* A godwit: the wading bird the ship is named after. */}
-          <path d="M96 96H30c2-14 8-22 17-27 5-3 5-9 3-14-3-9 2-20 13-22 12-2 21 7 21 19 0 9-3 14 0 22 2 6 6 10 12 13z" fill="#cfe6d8" />
-          <path d="M96 96H52c3-9 9-14 17-17 6-2 9-7 9-13 2 9 7 15 18 18z" fill="#8dbba9" />
-          <path d="M52 46C36 46 20 43 5 34c15 13 31 18 47 19z" fill="#ff9a4d" />
-          <circle cx="63" cy="46" r="4.2" fill="#10282a" />
-          <circle cx="64.4" cy="44.6" r="1.4" fill="#fff" />
+          <circle cx="48" cy="46" r="38" fill="#23595a" />
+          <path d="M34 96V78h28v18z" fill="#0f2628" />
+          <path d="M34 84h28M34 91h28" stroke="#3d7a78" strokeWidth="2.4" />
+          <path d="M67 23 79 8" stroke="#cfe6d8" strokeWidth="3" strokeLinecap="round" />
+          <circle cx="80" cy="7.5" r="4" fill="#ffc76e" />
+          <rect x="7" y="41" width="12" height="22" rx="5" fill="#d9702f" />
+          <rect x="77" y="41" width="12" height="22" rx="5" fill="#d9702f" />
+          <rect x="13" y="22" width="70" height="58" rx="23" fill="#e9e2cf" />
+          <path d="M60 80c14-3 23-11 23-23V45c0-13-8-21-18-23 9 14 10 41-5 58z" fill="#c3bca6" />
+          <path d="M14 38c2-10 11-16 22-16h24c11 0 20 6 22 16z" fill="#ff9a4d" />
+          <path d="M43 22h10v16H43z" fill="#17383b" />
+          <circle cx="36" cy="52" r="14.5" fill="#17383b" />
+          <circle cx="36" cy="52" r="10" fill="#6fd0c0" />
+          <circle cx="36" cy="52" r="4.6" fill="#0f2628" />
+          <circle cx="40" cy="47.5" r="2.6" fill="#fff" />
+          <circle cx="64" cy="53" r="9" fill="#17383b" />
+          <circle cx="64" cy="53" r="5.2" fill="#6fd0c0" />
+          <circle cx="65.5" cy="51" r="1.6" fill="#fff" />
+          <path d="M41 72h18" stroke="#17383b" strokeWidth="3.4" strokeLinecap="round" />
         </>
       ) : speaker === "Okafor" ? (
         <>
@@ -73,6 +86,19 @@ function Portrait({ speaker }: { speaker: Speaker }) {
           <path d="M31 47c2-11 8-16 18-17" stroke="#ff9a4d" strokeWidth="4" strokeLinecap="round" fill="none" />
           <circle cx="61" cy="52" r="3" fill="#7fc3d8" />
         </>
+      ) : speaker === "Someone" ? (
+        <>
+          {/* Nobody knows their face yet: a hill at night, a mast, and one lit window. */}
+          <rect width="96" height="96" fill="#1d2440" />
+          <circle cx="22" cy="20" r="1.8" fill="#e8e2d0" />
+          <circle cx="46" cy="30" r="1.3" fill="#e8e2d0" />
+          <circle cx="80" cy="16" r="1.5" fill="#e8e2d0" />
+          <path d="M0 78c18-12 40-17 60-12 14 3 26 5 36 3v27H0z" fill="#0d1120" />
+          <path d="M66 68V26M58 66l8-40 8 40M60 50h12" stroke="#46507a" strokeWidth="2.6" fill="none" strokeLinecap="round" />
+          <circle cx="66" cy="24" r="3.4" fill="#ff9a4d" />
+          <path d="M20 72V56l12-9 12 9v14z" fill="#2c3560" />
+          <rect x="28" y="57" width="8" height="8" fill="#ffc76e" />
+        </>
       ) : (
         <>
           <rect width="96" height="96" fill="#3b3a33" />
@@ -89,7 +115,7 @@ function Portrait({ speaker }: { speaker: Speaker }) {
 export function Dialogue({ line }: { line: Line }) {
   const words = line.text.split(" ");
   return (
-    <section className={`dialogue from-${line.speaker.toLowerCase()}`} key={line.text} aria-live="polite">
+    <section className={`dialogue from-${line.speaker.toLowerCase().replace(" ", "-")}`} key={line.text} aria-live="polite">
       <Portrait speaker={line.speaker} />
       <div>
         <p className="who">

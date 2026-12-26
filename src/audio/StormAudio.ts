@@ -100,6 +100,30 @@ export class StormAudio {
     });
   }
 
+  /** The relay's call, as the ship hears it: higher and cleaner the closer the nose is to it. */
+  tone(clarity: number) {
+    const { context, master } = this;
+    if (!context || !master || clarity < 0.02) return;
+    const pitch = 430 + 230 * clarity;
+    // The tone, and two echoes off the ice.
+    [0, 0.34, 0.68].forEach((late, echo) => {
+      const begin = context.currentTime + late;
+      const level = (0.015 + 0.17 * clarity ** 1.6) * 0.34 ** echo;
+      [1, 1.503].forEach((step, voice) => {
+        const oscillator = context.createOscillator();
+        const gain = context.createGain();
+        oscillator.type = "sine";
+        oscillator.frequency.value = pitch * step;
+        gain.gain.setValueAtTime(0.0001, begin);
+        gain.gain.exponentialRampToValueAtTime(level * (voice ? 0.3 * clarity + 0.02 : 1), begin + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, begin + 0.9);
+        oscillator.connect(gain).connect(master);
+        oscillator.start(begin);
+        oscillator.stop(begin + 0.95);
+      });
+    });
+  }
+
   /** A boot on wood. */
   footstep(strength: number) {
     const { context, master } = this;

@@ -1,4 +1,4 @@
-import { pell } from "../guide/cast";
+import { ultron } from "../guide/cast";
 import { Coach, steering, type Hint, type Lesson } from "../guide/Coach";
 import type { InputFrame } from "../input/frame";
 import { tell } from "../mission/mission";
@@ -12,14 +12,14 @@ export const lessons = {
   walk: { id: "walk", control: "move", verb: "Walk", doing: moving, practice: 0.6, line: null },
   recall: { id: "recall", control: "goal", verb: "What was I doing?", doing: (input) => input.goal, practice: 0, line: null },
   leap: { id: "leap", control: "jump", verb: "Jump the gap", doing: (input) => input.jump, practice: 0, line: null },
-  steer: { id: "steer", control: "look", verb: "Steer", doing: steering, practice: 0.6, line: pell("She's yours. Steer between the lamps, and stay low. It's prettier.") },
-  throttle: { id: "throttle", control: "forward", verb: "Open the throttle", doing: (input) => input.moveY > 0.2, practice: 0.6, line: pell("Good hands. Give her some throttle.") },
-  climb: { id: "climb", control: "boost", verb: "Hold to climb", doing: (input) => input.boost, practice: 1.2, line: pell("That's the last of the lamps. Nose up, hold the boost, and don't let go until I say.") },
-  coast: { id: "coast", control: "forward", verb: "Speed up", doing: (input) => input.moveY > 0.2, practice: 0.5, line: pell("Nothing slows us down up here. Give her a push and she keeps going.") },
-  brake: { id: "brake", control: "back", verb: "Slow down", doing: (input) => input.moveY < -0.2, practice: 0.5, line: pell("Getting close. Bring the speed down, and I'll hold us beside it.") }
+  steer: { id: "steer", control: "look", verb: "Steer", doing: steering, practice: 0.6, line: ultron("She's yours. Steer between the lamps, and stay low. It's prettier.") },
+  throttle: { id: "throttle", control: "forward", verb: "Open the throttle", doing: (input) => input.moveY > 0.2, practice: 0.6, line: ultron("Good hands. Give her some throttle.") },
+  climb: { id: "climb", control: "boost", verb: "Hold to climb", doing: (input) => input.boost, practice: 1.2, line: ultron("That's the last of the lamps. Nose up, hold the boost, and don't let go until I say.") },
+  coast: { id: "coast", control: "forward", verb: "Speed up", doing: (input) => input.moveY > 0.2, practice: 0.5, line: ultron("Nothing slows us down up here. Give her a push and she keeps going.") },
+  brake: { id: "brake", control: "back", verb: "Slow down", doing: (input) => input.moveY < -0.2, practice: 0.5, line: ultron("Getting close. Bring the speed down, and I'll hold us beside it.") }
 } satisfies Record<string, Lesson>;
 
-/** What Pell says when a step is taking a while, a little more plainly each time. */
+/** What Ultron says when a step is taking a while, a little more plainly each time. */
 const help: Partial<Record<Phase, { after: number; text: string; useful?: (state: CollectionState) => boolean }[]>> = {
   bag: [{ after: 20, text: "The bag is on the bench, on the left as you face the sea. Walk up to it." }],
   walk: [
@@ -63,7 +63,7 @@ export class CollectionGuide {
     const quiet = state.radio.length === 0;
     const next = help[state.phase]?.[this.helped];
     if (guided && next && quiet && state.phaseTime > next.after) {
-      if (!next.useful || next.useful(state)) tell(state, pell(next.text));
+      if (!next.useful || next.useful(state)) tell(state, ultron(next.text));
       this.helped += 1;
     }
     const taught = this.coach.step(this.wanted(state), quiet || isOnFoot(state.phase), input, dt, (line) => tell(state, line));

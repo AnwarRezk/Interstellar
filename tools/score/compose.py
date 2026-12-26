@@ -1,4 +1,4 @@
-"""The ambient score for First collection and Jupiter drop, written as notes and played by small synthesised instruments.
+"""The ambient score for First collection, Jupiter drop and Through the rings, written as notes and played by small synthesised instruments.
 
     pip install numpy        (ffmpeg has to be on the path)
     python tools/score/compose.py
@@ -20,7 +20,7 @@ RATE = 44100
 OUT = Path(__file__).resolve().parents[2] / "src/assets/score"
 random = np.random.default_rng(9)
 
-NAMES = {"C": 0, "C#": 1, "D": 2, "E": 4, "F": 5, "F#": 6, "G": 7, "A": 9, "B": 11}
+NAMES = {"C": 0, "C#": 1, "D": 2, "E": 4, "F": 5, "F#": 6, "G": 7, "A": 9, "Bb": 10, "B": 11}
 
 
 def pitch(name):
@@ -184,6 +184,12 @@ ANSWER = ["B4", "G4", "E4"]
 RISE = ["F#4", "A4", "E5"]
 OPEN = ["D5", "B4", "C5", "A4"]
 HOME = ["B4", "C5", "E5", "D5"]
+
+
+# The far side of the wormhole. The tune is turned upside down there, over chords that never sounded at home.
+MIRROR = ["D5", "E4", "G4"]
+STRANGE = ["Bb2", "F3", "D4", "E4"]
+STRANGER = ["G2", "D3", "Bb3", "F4"]
 
 
 def up(name, octaves):
@@ -409,6 +415,134 @@ def thrown(voices):
     return piece, piece.finish(8.5, 3400, 0.64)
 
 
+def rings():
+    """Through the rings, the way in. Glass over glass, like ice that touches and drifts apart again."""
+    piece = Piece(56, 15)
+    for index, notes in enumerate([DAWN, FAR, FIELD, WATER]):
+        at = index * 14
+        chord(piece, notes, at, 11.5, 0.15, 2.5 if index == 0 else 5, 7, 0.4, 0.75)
+        for step, name in enumerate([up(notes[1], 2), up(notes[3], 1), up(notes[2], 1), up(notes[3], 1)]):
+            piece.put(glass(pitch(name), 8), at + 1.2 + step * 3.1 + random.uniform(-0.4, 0.4), 0.085, 0.75 * (-1) ** step, 0.95)
+    # The relay's own note is in here once, very softly, before anyone knows what it is.
+    piece.echoed(glass(pitch("E5"), 6), 24.5, 0.06, 0.6, 2.1, 5, 0.75, 0.9)
+    scattered(piece, CALL, 4, 2.6, 0.27, 0.25)
+    scattered(piece, ANSWER, 32, 2.8, 0.24, 0.25)
+    return piece, piece.finish(11, 3400, 0.5)
+
+
+def held():
+    """The relay is awake, and its message plays. The tone that led here turns out to be the top note of a chord."""
+    piece = Piece(25.2, 13)
+    for index in range(12):
+        piece.put(glass(pitch("E5"), 5), index * 2.1, 0.08 + 0.02 * np.sin(np.pi * index / 11), 0.3, 0.8)
+    for index, notes in enumerate([["A2", "E3", "A3", "C4"], ["F2", "C3", "A3", "E4"], ["G2", "D3", "B3", "E4"]]):
+        chord(piece, notes, index * 8.4, 7, 0.14, 3, 5, 0.35, 0.65)
+    scattered(piece, ["C5", "A4", "E4"], 4.2, 2.1, 0.24, 0.25)
+    scattered(piece, ["B4", "G4", "E4"], 16.8, 2.1, 0.22, 0.25)
+    return piece, piece.finish(9, 2800, 0.36)
+
+
+def lamps(layer):
+    """Up to the wormhole. One note for every lamp that wakes. The second layer opens as the line of them grows."""
+    piece = Piece(32, 13)
+    chords = [DAWN, FIELD, CLOUD, FAR]
+    for index, notes in enumerate(chords):
+        at = index * 8
+        if layer == "low":
+            chord(piece, notes, at, 7, 0.16, 1.8 if index == 0 else 3, 4.5, 0.6)
+            # A lamp wakes every 0.8 seconds, and each note stands a little further off.
+            for step, name in enumerate([notes[1], notes[2], notes[3], up(notes[1], 1), up(notes[2], 1), up(notes[3], 1), up(notes[1], 2), up(notes[2], 1), up(notes[3], 1), up(notes[1], 1)]):
+                piece.put(piano(pitch(name), 6, 0.5 - step * 0.02), at + step * 0.8 + random.normal(0, 0.015), 0.3 - step * 0.012, 0.4 * (-1) ** step, 0.45 + step * 0.045)
+        else:
+            for step, name in enumerate([up(notes[1], 1), up(notes[2], 1), up(notes[3], 1), up(notes[1], 2)]):
+                piece.put(pad(pitch(name), 6 - step * 0.7, 2.2, 4, 1.0), at + step * 1.2, 0.14 - step * 0.015, 0, 0.6)
+            for turn in range(2):
+                piece.put(deep(pitch(notes[0]) / 2 if pitch(notes[0]) > 90 else pitch(notes[0]), 2.4, 1.2, 2.4), at + turn * 4, 0.3, 0, 0.12)
+    if layer == "high":
+        for index, name in enumerate(["D5", "C6", "A5", "B5", "G5", "E5"]):
+            piece.put(glass(pitch(name), 8), 1.6 + index * 4.8, 0.11, 0.5 * (-1) ** index, 0.9)
+    return piece, piece.finish(8, 3400, 0.55 if layer == "low" else 0.5)
+
+
+def slide(start, end, seconds, level_at):
+    """A soft tone that glides from one note to another."""
+    count = int(seconds * RATE)
+    t = np.arange(count) / RATE
+    freq = start * (end / start) ** (t / seconds)
+    phase = 2 * np.pi * np.cumsum(freq) / RATE
+    tone = np.sin(phase) + 0.3 * np.sin(2 * phase + 1) + 0.1 * np.sin(3 * phase + 2)
+    return tone * np.sin(np.pi * np.clip(t / seconds, 0, 1)) ** 2 * level_at
+
+
+def through():
+    """Inside the wormhole. Everything rises and nothing arrives, because the notes at the top fade while new ones start below."""
+    piece = Piece(48, 14)
+    spans = 6
+    for start in range(-2, 8):
+        for low, pan in (("D2", -0.4), ("A2", 0.4)):
+            base = pitch(low)
+            at = start * 6.0
+            sound = slide(base, base * 2 ** (spans / 2), 24, 1.0)
+            # The first rounds began before the piece did.
+            skip = max(0, int(-at * RATE))
+            piece.put(sound[skip:], max(0, at), 0.075, pan, 0.6)
+    for index, notes in enumerate([["D3", "A3", "E4"], STRANGE, ["E3", "B3", "F#4"], STRANGER]):
+        chord(piece, notes, index * 12, 10, 0.11, 5, 6, 0.5, 0.8, False)
+    for index, name in enumerate(["D2", "C2", "D2", "Bb1"]):
+        piece.put(deep(pitch(name), 9.5, 4, 5), index * 12, 0.26, 0, 0.25)
+    # Forwards and backwards at once.
+    scattered(piece, CALL, 9, 2.4, 0.22, 0.3)
+    scattered(piece, MIRROR, 19, 2.4, 0.22, 0.3)
+    piece.put(wind(24, 120, 900), 6, 0.1, -0.5, 0.8)
+    piece.put(wind(24, 120, 900), 22, 0.1, 0.5, 0.8)
+    return piece, piece.finish(12, 2800, 0.52)
+
+
+def beyond(layer):
+    """The far side. The tune, upside down. The second layer is the lamp somebody left on, in the rhythm it blinks."""
+    piece = Piece(32, 14)
+    if layer == "sky":
+        for index, notes in enumerate([STRANGE, ["C3", "G3", "D4", "F#4"], STRANGER, ["A2", "E3", "B3", "F#4"]]):
+            chord(piece, notes, index * 8, 6.8, 0.16, 2 if index == 0 else 3.4, 5.5, 0.6, 0.75)
+        scattered(piece, MIRROR, 2.4, 1.9, 0.28, 0.35)
+        scattered(piece, ["F5", "G4", "Bb4"], 17.5, 1.9, 0.25, 0.35)
+        for at, name in [(6.5, "A5"), (13, "F#5"), (22.5, "D6"), (28.5, "B5")]:
+            piece.put(glass(pitch(name), 8), at, 0.08, random.uniform(-0.8, 0.8), 0.95)
+    else:
+        # The lamp blinks twice every 3.2 seconds.
+        for index in range(10):
+            for late, name in ((0, "D5"), (1.25, "A5")):
+                piece.put(piano(pitch(name), 5, 0.4), index * 3.2 + late, 0.22, 0.35, 0.65)
+        piece.put(pad(pitch("D4"), 26, 5, 6, 0.6), 0, 0.1, 0, 0.6)
+    return piece, piece.finish(11, 3200, 0.5 if layer == "sky" else 0.3)
+
+
+def called(light):
+    """The call home, and Saturn in a ball. With a light left on, people hum the tune from the other side, and it comes home."""
+    piece = Piece(26, 18)
+    for index, notes in enumerate([STRANGE, CLOUD, FIELD]):
+        chord(piece, notes, index * 5.6, 4.8, 0.17 + index * 0.02, 1.4 if index == 0 else 2.4, 4.5, 0.7, 0.6)
+    scattered(piece, MIRROR, 1.2, 1.5, 0.27, 0.45)
+    scattered(piece, CALL, 7, 1.5, 0.3, 0.5)
+    if light:
+        for index, name in enumerate(HOME):
+            at = 13 + index * 1.6
+            piece.put(hum(pitch(up(name, -1)), 1.5 if index < 3 else 6, 0.5, 1.4 if index < 3 else 6, 6), at, 0.46, 0, 0.55)
+            piece.echoed(piano(pitch(name), 7, 0.5), at, 0.24, 0.2 * (-1) ** index, 1.2, 3)
+        chord(piece, ["D3", "A3", "D4", "F#4"], 17.4, 9, 0.23, 2.2, 9, 0.8, 0.6)
+        for name in ("A3", "F#3"):
+            piece.put(hum(pitch(name), 6, 1.5, 6, 5), 18.4, 0.28, 0, 0.6)
+        piece.put(glass(pitch("D6"), 10), 20, 0.1, -0.3, 0.9)
+    else:
+        # One hand, and no answer. The last note is the relay's own.
+        for index, name in enumerate(["B4", "C5", "A4"]):
+            piece.echoed(piano(pitch(name), 8, 0.35), 13 + index * 2.2, 0.28, 0.2 * (-1) ** index, 1.7)
+        chord(piece, ["C3", "G3", "E4"], 17, 8, 0.15, 3, 9, 0.4, 0.75)
+        for index in range(4):
+            piece.put(glass(pitch("E5"), 6), 20 + index * 2.1, 0.08 * 0.75**index, 0.4, 0.9)
+    return piece, piece.finish(9.5, 3300, 0.6)
+
+
 PIECES = {
     "quay": quay,
     "air": lambda: air("low"),
@@ -426,6 +560,15 @@ PIECES = {
     "night-star": lambda: night("star"),
     "thrown-voices": lambda: thrown(True),
     "thrown-hiss": lambda: thrown(False),
+    "rings": rings,
+    "held": held,
+    "lamps": lambda: lamps("low"),
+    "lamps-high": lambda: lamps("high"),
+    "through": through,
+    "beyond": lambda: beyond("sky"),
+    "beyond-light": lambda: beyond("lamp"),
+    "called-light": lambda: called(True),
+    "called-dark": lambda: called(False),
 }
 
 
