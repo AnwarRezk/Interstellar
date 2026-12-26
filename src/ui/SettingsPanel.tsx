@@ -52,7 +52,7 @@ export function SettingsPanel({ settings, onChange, onBack }: SettingsPanelProps
   };
   const back = (action: () => void): MenuRow => ({ id: "back", label: "Back", detail: "Changes are saved as you make them.", onSelect: action });
 
-  const slider = (key: "sensitivity" | "cameraMotion" | "volume", label: string, detail: string, low: number, high: number): MenuRow => {
+  const slider = (key: "sensitivity" | "cameraMotion" | "volume" | "music", label: string, detail: string, low: number, high: number): MenuRow => {
     const put = (value: number) => set(key, Math.min(high, Math.max(low, Math.round(value * 20) / 20)));
     return {
       id: key,
@@ -146,7 +146,8 @@ export function SettingsPanel({ settings, onChange, onBack }: SettingsPanelProps
           { id: "quality", label: "Quality", value: qualityNames[settings.quality], detail: "Lower it if the game stutters. It changes when you resume.", onAdjust: step },
           { id: "speed", label: "Speed", ...speed },
           slider("cameraMotion", "Camera motion", "Shake and sway. Turn it down if the sea makes you queasy.", 0, 1),
-          slider("volume", "Volume", "Wind, engines and menus.", 0, 1),
+          slider("volume", "Volume", "Everything you hear.", 0, 1),
+          slider("music", "Music", "How loud the score is next to the wind and the engines.", 0, 1),
           back(toAll)
         ]}
       />

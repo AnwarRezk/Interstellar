@@ -25,6 +25,7 @@ import {
   type CollectionState
 } from "./collection";
 import { CollectionGuide } from "./guide";
+import { musicFor } from "./music";
 import { Orbit } from "./Orbit";
 import { spots, waterHeight } from "./quay";
 import { Quay } from "./Quay";
@@ -203,7 +204,9 @@ export const CollectionMission = memo(function CollectionMission({
       if (Math.abs(step.eye - character.y) > 1.5) step.eye = character.y;
       step.eye += (character.y - step.eye) * (1 - Math.exp(-dt * (character.grounded ? 14 : 40)));
       step.size += (Math.min(1.2, pace / 3.6) - step.size) * (1 - Math.exp(-dt * 7));
+      const strides = Math.floor((step.along * 2) / (2 * Math.PI) + 0.25);
       step.along += pace * dt * 2.1;
+      if (Math.floor((step.along * 2) / (2 * Math.PI) + 0.25) > strides) audio.footstep(Math.min(1, pace / 4));
       camera.position.set(character.x, step.eye + body.eye + Math.sin(step.along * 2) * 0.022 * step.size * motion, character.z);
       camera.rotation.set(character.pitch, character.yaw, 0, "YXZ");
       camera.getWorldDirection(look.current).multiplyScalar(10).add(camera.position);
@@ -323,6 +326,8 @@ export const CollectionMission = memo(function CollectionMission({
     const inSpace = phase === "find" || phase === "choose" ? (controls.moveY !== 0 ? 0.5 : 0) : phase === "burn" ? 0.9 : 0;
     const air = isOnFoot(phase) ? 0.35 : phase === "liftoff" || phase === "channel" || phase === "climb" ? 1 : 0;
     audio.update(input.settings.volume, air < 1 ? 0 : roar, false, Math.max(working, inSpace), air);
+
+    audio.score?.update(musicFor(now), input.settings.music);
 
     viewClock.current += dt;
     if (viewClock.current > 0.05 || phase !== phaseBefore) {

@@ -116,7 +116,9 @@ export default function App() {
     };
   }, [input, menu, resume]);
 
-  useEffect(() => audio.setPaused(paused || screen !== "mission"), [audio, paused, screen]);
+  // The last piece of First collection rings on over its ending.
+  const heard = screen === "mission" || (screen === "ending" && mission === "collection");
+  useEffect(() => audio.setPaused((playing && paused) || !heard), [audio, playing, paused, heard]);
 
   // The stage only exists once a game screen is showing, so take the mouse right after it mounts.
   useEffect(() => {
@@ -125,6 +127,7 @@ export default function App() {
 
   const begin = (id: MissionId) => {
     audio.start();
+    audio.score?.hush();
     setMission(id);
     setView(null);
     setMenu("none");

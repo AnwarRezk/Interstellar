@@ -95,7 +95,14 @@ Nothing stays on the screen while you play. Pell, the Godwit's flight system, an
 
 ## First collection
 
-The opening of the campaign: carry the last mailbag to the ship, follow the lit channel out to sea, climb to orbit, and stop a tumbling container with a line and a winch. It teaches the controls one at a time. It is still in plain shapes. The rules in `src/collection/` run without any graphics, and `npm test` plays the mission by following only what the screen shows.
+The opening of the campaign: carry the last mailbag to the ship, follow the lit channel out to sea, climb to orbit, and stop a tumbling container with a line and a winch. It teaches the controls one at a time. The quay, the sky, the Earth and the container are all built in code. The rules in `src/collection/` run without any graphics, and `npm test` plays the mission by following only what the screen shows.
+
+The music is original too. `tools/score/compose.py` holds the notes and the instruments and writes the files in `src/assets/score/`:
+
+```bash
+pip install numpy   # ffmpeg has to be installed as well
+python tools/score/compose.py
+```
 
 ## Relay Four
 

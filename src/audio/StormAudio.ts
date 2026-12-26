@@ -1,4 +1,5 @@
 import type { Cue } from "../mission/mission";
+import { Score } from "./Score";
 
 type Tone = { from: number; to: number; seconds: number; type: OscillatorType; level: number };
 
@@ -21,6 +22,8 @@ const tones: Partial<Record<Cue, Tone[]>> = {
 
 /** Stand-in sound, generated in the browser until recorded effects replace it. */
 export class StormAudio {
+  /** The music, once sound has started. */
+  score: Score | null = null;
   private context: AudioContext | null = null;
   private master: GainNode | null = null;
   private filter: BiquadFilterNode | null = null;
@@ -62,7 +65,7 @@ export class StormAudio {
       engineTone.connect(engineFilter).connect(engine).connect(master);
       engineTone.start();
 
-      Object.assign(this, { context, master, filter, wind, engine, engineTone });
+      Object.assign(this, { context, master, filter, wind, engine, engineTone, score: new Score(context, master) });
     } catch {
       this.context = null;
     }
@@ -97,6 +100,25 @@ export class StormAudio {
     });
   }
 
+  /** A boot on wood. */
+  footstep(strength: number) {
+    const { context, master } = this;
+    if (!context || !master) return;
+    const now = context.currentTime;
+    const tone = context.createOscillator();
+    const gain = context.createGain();
+    tone.type = "triangle";
+    const pitch = 82 + Math.random() * 26;
+    tone.frequency.setValueAtTime(pitch * 1.7, now);
+    tone.frequency.exponentialRampToValueAtTime(pitch, now + 0.03);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.17 * strength + 0.001, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    tone.connect(gain).connect(master);
+    tone.start(now);
+    tone.stop(now + 0.13);
+  }
+
   setPaused(paused: boolean) {
     void (paused ? this.context?.suspend() : this.context?.resume())?.catch(() => undefined);
   }
@@ -104,5 +126,6 @@ export class StormAudio {
   stop() {
     void this.context?.close().catch(() => undefined);
     this.context = null;
+    this.score = null;
   }
 }
